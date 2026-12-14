@@ -1,0 +1,7 @@
+# Extra code entry points the tracer cannot find on its own: C <bank> <address>
+C F ED3A                       ; sound helper, calls SoundLoad
+C F EEE5                       ; object helper using FrameCounter and table $EF02
+C F EF70                       ; object helper
+C F FC99                       ; 16-bit add helper
+C F FCCF                       ; 16-bit division helper
+C B B9EC                       ; TEST MODE code reached only at runtime (found by port/coverage.py)

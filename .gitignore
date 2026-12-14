@@ -1,0 +1,22 @@
+# Game data: never commit a ROM or anything generated from it
+*.nes
+*.fds
+*.unf
+*.ips
+*.bps
+*.state
+gen/
+build/
+out/
+third_party/
+
+# Local key config
+*.cfg
+
+# Python / editors / OS
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

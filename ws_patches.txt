@@ -1,0 +1,23 @@
+# Widescreen patches applied by recomp.py to the code it generates from the ROM (addresses only, no game data).
+#   hook   BANK ADDR function     observer (both modes; must not change machine state)
+#   wshook BANK ADDR function     widescreen only: may adjust state, then the game's code runs
+#   wsjump BANK ADDR function     widescreen only: returns 0 or the game address to continue at
+#   imm    BANK ADDR C-expression replaces the immediate operand of the instruction at ADDR
+# The functions are in ws_hooks.c. With widescreen off every expression evaluates to the original operand.
+
+hook   F E68B ws_DrawHook          # sprite builder: record objects as drawn
+hook   B AAB4 ws_SectionHook       # camera section rule
+
+# spawner: spawn column 32 px (+ widescreen extra) beyond the screen edge
+wshook E D975 ws_SpawnSweep
+imm    E D9A6 0x20 + (ws_spawn_extra ? ws_spawn_cur : 0)                    # scrolling left: SBC #$20 (low)
+imm    E D9AC (0x20 + (ws_spawn_extra ? ws_spawn_cur : 0)) >> 8             #                SBC #$00 (high)
+imm    E D9BE 0x120 + (ws_spawn_extra ? ws_spawn_cur : 0)                   # scrolling right: ADC #$20 (low)
+imm    E D9C4 (0x120 + (ws_spawn_extra ? ws_spawn_cur : 0)) >> 8            #                  ADC #$01 (high)
+
+# object bounds (bank D $BCD7): removed at x < -$60 or x >= $160, moved out by the widescreen extra
+imm    D BCF2 0xA0 - (ws_spawn_extra > 0x5F ? 0x5F : ws_spawn_extra)        # CMP #$A0
+imm    D BD09 0x60 + (ws_spawn_extra > 0x5F ? 0x5F : ws_spawn_extra)        # CMP #$60
+
+# fruit reveal (script op $57)
+wsjump C B69F ws_RevealCheck

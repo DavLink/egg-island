@@ -1,0 +1,11 @@
+# Key bindings for the SDL front end. Copy to egg_island.cfg next to the executable (or pass --config FILE).
+# Key names as SDL understands them: Up, Down, Left, Right, Return, Space, Right Shift, Left Ctrl, A..Z, ...
+# (the arrow keys always work as a second D-pad)
+up=W
+down=S
+left=A
+right=D
+a=K
+b=L
+start=Return
+select=Right Shift
