@@ -41,7 +41,10 @@ void apu_write(APU *a, uint16_t addr, uint8_t v) {
     if (i < 2) {
         switch (r) {
         case 0: c->duty = v >> 6; c->len_halt = (v >> 5) & 1; c->const_vol = (v >> 4) & 1; c->vol = v & 15; break;
-        case 1: c->sweep_en = v >> 7; c->sweep_period = (v >> 4) & 7; c->sweep_neg = (v >> 3) & 1; c->sweep_shift = v & 7; c->sweep_reload = 1; break;
+        case 1:                                      /* sweep: enable, period, negate, shift */
+            c->sweep_en = v >> 7; c->sweep_period = (v >> 4) & 7; c->sweep_neg = (v >> 3) & 1;
+            c->sweep_shift = v & 7; c->sweep_reload = 1;
+            break;
         case 2: c->timer_period = (c->timer_period & 0x700) | v; break;
         case 3: c->timer_period = (c->timer_period & 0xFF) | ((v & 7) << 8);
                 if (c->enabled) c->length = length_table[v >> 3];

@@ -1,6 +1,6 @@
 """Coverage runs: interpreter vs recompiled core over every area and the special game states.
 
-Usage: python -I port/coverage.py ROM [FRAMES=3000] [--shots]
+Usage: python -I coverage.py ROM [FRAMES=3000] [--shots]
 
 For each scenario both cores run with the same inputs and RAM pokes; RAM at every idle checkpoint
 (see build.py) must be identical. Untraced code that falls back to the interpreter is collected.
@@ -34,7 +34,8 @@ def attack_inputs(frames):
     ev = {620: "S", 624: "-", 710: "S", 714: "-", 800: "S", 804: "-", 890: "S", 894: "-"}
     f = 950
     while f < frames:
-        ev[f] = "R"; ev[f + 10] = "RB"; ev[f + 14] = "R"; ev[f + 30] = "RA"; ev[f + 44] = "R"; ev[f + 50] = "RB"; ev[f + 54] = "R"
+        for dt, buttons in ((0, "R"), (10, "RB"), (14, "R"), (30, "RA"), (44, "R"), (50, "RB"), (54, "R")):
+            ev[f + dt] = buttons
         f += 60
     return "\n".join("%d %s" % (k, ev[k]) for k in sorted(ev)) + "\n"
 
@@ -98,18 +99,21 @@ def main():
     open(atk, "w").write(attack_inputs(frames * 2))
     idle = os.path.join(HERE, "out", "cov", "inputs_idle.txt")
     open(idle, "w").write("620 S\n624 -\n710 S\n714 -\n800 S\n804 -\n890 S\n894 -\n")
-    jobs = scenarios(frames)
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as ex:
+    def job(j):
+        name, extra = j
         # boss fights (areas $50-$57) run twice as long: some boss-only script opcodes appear late
-        results = list(ex.map(lambda j: run(rom, frames * (3 if j[0] == "idle_gameover" else 2 if j[0] in BOSSES else 1), j[0], j[1],
-                                            idle if j[0] == "idle_gameover" else atk if j[0].startswith("attack_") else inp,
-                                            shots), jobs))
+        length = frames * (3 if name == "idle_gameover" else 2 if name in BOSSES else 1)
+        script = idle if name == "idle_gameover" else atk if name.startswith("attack_") else inp
+        return run(rom, length, name, extra, script, shots)
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as ex:
+        results = list(ex.map(job, scenarios(frames)))
     all_states, fallbacks, bad = set(), set(), 0
     for name, same, diff, fb, last, states in results:
         all_states |= set(states)
         fallbacks |= set(fb)
         if not same: bad += 1
-        print("%-20s %-10s %s" % (name, "identical" if same else "DIFF@%d" % diff, last[last.find("st="):] if last else ""))
+        verdict = "identical" if same else "DIFF@%d" % diff
+        print("%-20s %-10s %s" % (name, verdict, last[last.find("st="):] if last else ""))
     print("\nscenarios: %d, mismatching: %d" % (len(results), bad))
     print("game states visited ($70/$71): %d distinct" % len(all_states))
     print("instructions that fell back to the interpreter: %d distinct PCs" % len(fallbacks))

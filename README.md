@@ -70,13 +70,18 @@ build/egg_island_sdl.exe path/to/your_rom.nes
 
 | File | Role |
 |---|---|
-| `recomp.py` | Traces the game's code (with `dis6502.py` and `build_disasm.py`) and writes one C function per bank. Code it can't reach falls back to the interpreter one instruction at a time. |
-| `cpu.c`, `nes.c`, `apu.c` | The NES hardware layer: interpreter, memory map and MMC3, scanline PPU, APU |
-| `widescreen.c` | Draws the extra columns line by line from the level data, with the live palettes and tile banks |
-| `ws_patches.txt`, `ws_hooks.c` | Widescreen adjustments by address (applied by both the recompiled code and the interpreter): wider spawn and despawn distances, the fruit reveal point, and object recording for the side areas. They only change a few numbers or call the game's own routines. |
+| `build.py` | Builds everything: the recompiled programs from your ROM, or the release without one (`--release`) |
+| `recomp.py` | Traces the game's code (with `dis6502.py`, `build_disasm.py` and the entry points in `symbols.txt`) and writes one C function per bank. Code it can't reach falls back to the interpreter one instruction at a time. |
+| `nes.h` | The machine state and how the parts fit together |
+| `cpu.c`, `cpu_ops.h` | 6502 interpreter, the reference the recompiled code is checked against |
+| `nes.c` | Memory map, MMC3 mapper, scanline PPU, frame loop (with the optional overclock), save states |
+| `apu.c` | Sound, with NES-style mixing and output filters |
+| `widescreen.c` | The extra columns: drawn line by line from the level data, objects in the margins, camera locks and section walls |
+| `ws_patches.txt`, `ws_hooks.c` | Widescreen adjustments by game address (wider spawn and despawn distances, fruit reveal, object recording). They only change a few numbers or call the game's own routines, and apply to both the recompiled code and the interpreter. |
+| `game_ram.h` | Names for the game's RAM locations the port reads |
 | `oracle.c` | Infrastructure for checking replacement routines against the original on a copy of the machine |
-| `coverage.py` | Runs every area and many special states on both cores and compares them |
-| `play_win32.c`, `play_sdl.c`, `headless.c` | Front ends |
+| `play_sdl.c`, `play_win32.c` | Front ends |
+| `headless.c`, `coverage.py` | Testing: runs without a window, and compares both cores over every area and many special states |
 
 ## License
 

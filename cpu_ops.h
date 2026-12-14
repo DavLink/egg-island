@@ -21,9 +21,19 @@ static inline void op_adc(NES *n, uint8_t m) {
     n->a = (uint8_t)r; SETZN(n->a);
 }
 static inline void op_cmp(NES *n, uint8_t r, uint8_t m) { n->p = (n->p & ~FC) | (r >= m ? FC : 0); SETZN(r - m); }
-static inline void op_bit(NES *n, uint8_t m) { n->p = (n->p & ~(FZ | FV | FN)) | ((n->a & m) ? 0 : FZ) | (m & (FV | FN)); }
+static inline void op_bit(NES *n, uint8_t m) {
+    n->p = (n->p & ~(FZ | FV | FN)) | ((n->a & m) ? 0 : FZ) | (m & (FV | FN));
+}
 static inline uint8_t op_asl(NES *n, uint8_t v) { n->p = (n->p & ~FC) | (v >> 7); v <<= 1; SETZN(v); return v; }
 static inline uint8_t op_lsr(NES *n, uint8_t v) { n->p = (n->p & ~FC) | (v & 1); v >>= 1; SETZN(v); return v; }
-static inline uint8_t op_rol(NES *n, uint8_t v) { uint8_t c = n->p & FC; n->p = (n->p & ~FC) | (v >> 7); v = (uint8_t)(v << 1) | c; SETZN(v); return v; }
-static inline uint8_t op_ror(NES *n, uint8_t v) { uint8_t c = n->p & FC; n->p = (n->p & ~FC) | (v & 1); v = (v >> 1) | (c << 7); SETZN(v); return v; }
+static inline uint8_t op_rol(NES *n, uint8_t v) {
+    uint8_t c = n->p & FC;
+    n->p = (n->p & ~FC) | (v >> 7); v = (uint8_t)(v << 1) | c; SETZN(v);
+    return v;
+}
+static inline uint8_t op_ror(NES *n, uint8_t v) {
+    uint8_t c = n->p & FC;
+    n->p = (n->p & ~FC) | (v & 1); v = (v >> 1) | (c << 7); SETZN(v);
+    return v;
+}
 #endif

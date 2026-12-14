@@ -91,7 +91,11 @@ uint8_t nes_read(NES *n, uint16_t addr) {
     if (addr < 0x2000) return n->ram[addr & 0x7FF];
     if (addr < 0x4000) {
         switch (addr & 7) {
-        case 2: { uint8_t r = (n->ppustatus & 0xE0) | (n->ppudata_buf & 0x1F); n->ppustatus &= 0x7F; n->w = 0; return r; }
+        case 2: {                                    /* PPUSTATUS: reading clears vblank and the write toggle */
+            uint8_t r = (n->ppustatus & 0xE0) | (n->ppudata_buf & 0x1F);
+            n->ppustatus &= 0x7F; n->w = 0;
+            return r;
+        }
         case 4: return n->oam[n->oamaddr];
         case 7: {
             uint8_t r;
@@ -115,14 +119,47 @@ uint8_t nes_read(NES *n, uint16_t addr) {
     return n->prg[prg_bank_of(n, addr) * 8192 + (addr & 0x1FFF)];
 }
 
+/* debugging: PPU_LOG=1 prints PPUCTRL/scroll/address writes with the scanline they happen on */
+static void log_ppu_write(NES *n, uint16_t addr, uint8_t v) {
+    static int log = -1;
+    if (log < 0) log = getenv("PPU_LOG") != NULL;
+    if (!log || !((addr & 7) == 5 || (addr & 7) == 6 || (addr & 7) == 0)) return;
+    int line = (int)(((long long)n->cycles * 3 - (long long)n->dot_base) / 341);
+    fprintf(stderr, "ppu line %d reg %d = %02X\n", line, addr & 7, v);
+}
+
+/* OAM DMA ($4014): copy a RAM page to OAM. For widescreen this is also the moment the sprites on screen were
+ * built from the game's state, so RAM is snapshotted and the recorded objects become "shown". */
+static void oam_dma(NES *n, uint8_t page) {
+    for (int i = 0; i < 256; i++) n->oam[(n->oamaddr + i) & 0xFF] = nes_read(n, (page << 8) | i);
+    if (n->ws_margin && !n->is_shadow) {
+        memcpy(n->ws_snap, n->ram, sizeof n->ws_snap);
+        ws_update_locks(n);
+        memcpy(n->ws_obj_shown, n->ws_obj_build, sizeof n->ws_obj_shown);
+        for (int i = 0; i < 16; i++) n->ws_obj_build[i].drawn = 0;
+    }
+    n->cycles += 513 + (n->cycles & 1);
+}
+
+/* APU register write: recorded when the oracle asks for it, otherwise applied at the current cycle */
+static void apu_register_write(NES *n, uint16_t addr, uint8_t v) {
+    ApuWriteLog *log = n->is_shadow ? apu_shadow_log : apu_capture;
+    if (log) {
+        if (log->len < 2048) { ApuWrite *e = &log->w[log->len++]; e->cycle = n->cycles; e->addr = addr; e->val = v; }
+        return;
+    }
+    if (n->is_shadow) return;
+    if (!apu_frozen) apu_run(&n->apu, n->cycles);
+    apu_write(&n->apu, addr, v);
+    static int trace = -1;                           /* debugging: APU_LOG=1 prints every APU write */
+    if (trace < 0) trace = getenv("APU_LOG") != NULL;
+    if (trace) fprintf(stderr, "apu %llu %04X=%02X\n", (unsigned long long)n->cycles, addr, v);
+}
+
 void nes_write(NES *n, uint16_t addr, uint8_t v) {
     if (addr < 0x2000) { n->ram[addr & 0x7FF] = v; return; }
     if (addr < 0x4000) {
-        if (!n->is_shadow) {                         /* debugging: PPU_LOG=1 prints scroll/address writes with the scanline */
-            static int log = -1; if (log < 0) log = getenv("PPU_LOG") != NULL;
-            if (log && ((addr & 7) == 5 || (addr & 7) == 6 || (addr & 7) == 0))
-                fprintf(stderr, "ppu line %d reg %d = %02X%c", (int)(((long long)n->cycles * 3 - (long long)n->dot_base) / 341), addr & 7, v, 10);
-        }
+        if (!n->is_shadow) log_ppu_write(n, addr, v);
         switch (addr & 7) {
         case 0:
             if ((v & 0x80) && !(n->ppuctrl & 0x80) && (n->ppustatus & 0x80)) n->nmi_pending = 1;
@@ -142,33 +179,13 @@ void nes_write(NES *n, uint16_t addr, uint8_t v) {
         }
         return;
     }
-    if (addr == 0x4014) {
-        for (int i = 0; i < 256; i++) n->oam[(n->oamaddr + i) & 0xFF] = nes_read(n, (v << 8) | i);
-        if (n->ws_margin && !n->is_shadow) {
-            memcpy(n->ws_snap, n->ram, sizeof n->ws_snap);
-            ws_update_locks(n);
-            memcpy(n->ws_obj_shown, n->ws_obj_build, sizeof n->ws_obj_shown);
-            for (int i = 0; i < 16; i++) n->ws_obj_build[i].drawn = 0;
-        }
-        n->cycles += 513 + (n->cycles & 1);
-        return;
-    }
+    if (addr == 0x4014) { oam_dma(n, v); return; }
     if (addr == 0x4016) {
         n->strobe = v & 1;
         if (n->strobe) { n->pad_shift[0] = n->pad[0]; n->pad_shift[1] = n->pad[1]; }
         return;
     }
-    if (addr >= 0x4000 && addr <= 0x4017) {
-        ApuWriteLog *log = n->is_shadow ? apu_shadow_log : apu_capture;
-        if (log) { if (log->len < 2048) { ApuWrite *e = &log->w[log->len++]; e->cycle = n->cycles; e->addr = addr; e->val = v; } return; }
-        if (!n->is_shadow) {
-            if (!apu_frozen) apu_run(&n->apu, n->cycles);
-            apu_write(&n->apu, addr, v);
-            static int log = -1; if (log < 0) log = getenv("APU_LOG") != NULL;   /* debugging: every APU write */
-            if (log) fprintf(stderr, "apu %llu %04X=%02X\n", (unsigned long long)n->cycles, addr, v);
-        }
-        return;
-    }
+    if (addr >= 0x4000 && addr <= 0x4017) { apu_register_write(n, addr, v); return; }
     if (addr < 0x6000) return;
     if (addr < 0x8000) { n->prg_ram[addr & 0x1FFF] = v; return; }
     switch (addr & 0xE001) {
@@ -260,57 +277,78 @@ void ppu_render_line(NES *n, int line) {
 }
 
 /* ------------------------------------------------------------------ frame loop */
+/* NTSC timing: 262 scanlines of 341 PPU dots, 3 dots per CPU cycle. The timeline is absolute (dot_base counts
+ * from power-on), so instructions that run past a line or frame end do not shift later frames. */
+#define DOTS_PER_LINE    341
+#define LINES_PER_FRAME  262
+#define VISIBLE_LINES    240
+#define VBLANK_LINE      241
+#define PRERENDER_LINE   261
+
 int nes_overclock_lines, apu_frozen;
+
+static uint64_t cycle_at(uint64_t d0, uint64_t line, uint64_t dot) { return (d0 + line * DOTS_PER_LINE + dot) / 3; }
+
+static void clock_mmc3_irq(NES *n) {                 /* MMC3 scanline counter, once per rendered line */
+    if (n->irq_counter == 0 || n->irq_reload) { n->irq_counter = n->irq_latch; n->irq_reload = 0; }
+    else n->irq_counter--;
+    if (n->irq_counter == 0 && n->irq_enabled) n->irq_pending = 1;
+}
+
+static void render_visible_line(NES *n, int line) {
+    int rendering = n->ppumask & 0x18;
+    if (rendering) n->v = (n->v & ~0x041F) | (n->t & 0x041F);     /* horizontal copy */
+    n->line_scroll_x[line] = (uint16_t)(((n->v & 0x400) ? 256 : 0) + ((n->v & 0x1F) << 3) + n->fine_x);
+    if (rendering) ppu_render_line(n, line);
+    else for (int x = 0; x < 256; x++) n->framebuffer[line * 256 + x] = nes_palette_rgb[ppu_read(n, 0x3F00) & 0x3F];
+    if (n->ws_fb) ws_render_line(n, line);
+    /* margin sprites right after the last visible line: the objects that built the sprites the PPU just
+     * showed. (After the frame the NMI has already copied the next frame's sprites.) */
+    if (n->ws_fb && line == VISIBLE_LINES - 1) ws_render_objects(n, n->ws_fb, n->ws_margin);
+    if (rendering) { incr_y(n); clock_mmc3_irq(n); }
+}
+
+static void start_vblank(NES *n) {
+    n->ppustatus |= 0x80;
+    if (n->ppuctrl & 0x80) n->nmi_pending = 1;
+}
+
+static void prerender_line(NES *n, uint64_t d0) {
+    n->ppustatus &= ~0xE0;
+    /* the vertical scroll is copied at dots 280-304 of the pre-render line: scroll writes made earlier in this
+     * line (the game's NMI often ends here on busy frames) must count */
+    cpu_run_until(n, cycle_at(d0, PRERENDER_LINE, 280));
+    if (n->ppumask & 0x18) n->v = (n->v & 0x041F) | (n->t & 0x7BE0);      /* vertical copy */
+}
+
+/* Overclock: extra CPU time after the last visible line, before vblank. The timeline moves on by that many
+ * lines; the APU is held still and skips that time, so audio keeps its speed. Returns the new frame start. */
+static uint64_t run_overclock_lines(NES *n, uint64_t d0) {
+    apu_run(&n->apu, n->cycles);
+    apu_frozen = 1;
+    d0 += (uint64_t)nes_overclock_lines * DOTS_PER_LINE;
+    n->nmi_cycle = cycle_at(d0, VBLANK_LINE, 0);
+    cpu_run_until(n, cycle_at(d0, VISIBLE_LINES, 0));
+    apu_frozen = 0;
+    n->apu.cpu_cycle = n->cycles;
+    return d0;
+}
+
 void nes_run_frame(NES *n) {
-    /* 262 scanlines x 341 dots, 3 dots per CPU cycle */
-    /* absolute timeline: a frame is 262 lines x 341 dots from power-on, 3 dots per CPU cycle;
-     * instructions that run past a line/frame end do not shift later frames */
     uint64_t d0 = n->dot_base;
     n->apu.buf_len = 0;
-    for (int line = 0; line < 262; line++) {
-        int rendering = n->ppumask & 0x18;
+    for (int line = 0; line < LINES_PER_FRAME; line++) {
         /* bounds used by hand-written routines to decide whether running atomically is safe */
-        n->nmi_cycle = line < 241 ? (d0 + 241ull * 341) / 3 : (d0 + (262ull + 241) * 341) / 3;
-        n->io_safe_cycle = (line >= 241 && line < 261) ? (d0 + 261ull * 341) / 3 : 0;
-        if (line < 240) {
-            if (rendering) n->v = (n->v & ~0x041F) | (n->t & 0x041F);     /* horizontal copy */
-            n->line_scroll_x[line] = (uint16_t)(((n->v & 0x400) ? 256 : 0) + ((n->v & 0x1F) << 3) + n->fine_x);
-            if (rendering) ppu_render_line(n, line);
-            else for (int x = 0; x < 256; x++) n->framebuffer[line * 256 + x] = nes_palette_rgb[ppu_read(n, 0x3F00) & 0x3F];
-            if (n->ws_fb) ws_render_line(n, line);
-            /* margin sprites right after the last visible line: the objects that built the sprites the PPU just
-             * showed. (After the frame the NMI has already copied the next frame's sprites.) */
-            if (n->ws_fb && line == 239) ws_render_objects(n, n->ws_fb, n->ws_margin);
-            if (rendering) incr_y(n);
-            if (rendering) {                                                /* MMC3 scanline counter */
-                if (n->irq_counter == 0 || n->irq_reload) { n->irq_counter = n->irq_latch; n->irq_reload = 0; }
-                else n->irq_counter--;
-                if (n->irq_counter == 0 && n->irq_enabled) n->irq_pending = 1;
-            }
-        } else if (line == 241) {
-            n->ppustatus |= 0x80;
-            if (n->ppuctrl & 0x80) n->nmi_pending = 1;
-        } else if (line == 261) {
-            n->ppustatus &= ~0xE0;
-            /* the vertical scroll is copied at dots 280-304 of the pre-render line: scroll writes made earlier in
-             * this line (the game's NMI often ends here on busy frames) must count */
-            cpu_run_until(n, (d0 + 261ull * 341 + 280) / 3);
-            if (n->ppumask & 0x18) n->v = (n->v & 0x041F) | (n->t & 0x7BE0);      /* vertical copy */
-        }
-        if (line == 240 && nes_overclock_lines > 0) {
-            /* overclock: extra CPU time before vblank; the timeline moves on by that many lines */
-            apu_run(&n->apu, n->cycles);
-            apu_frozen = 1;
-            d0 += (uint64_t)nes_overclock_lines * 341;
-            n->nmi_cycle = (d0 + 241ull * 341) / 3;
-            cpu_run_until(n, (d0 + 240ull * 341) / 3);
-            apu_frozen = 0;
-            n->apu.cpu_cycle = n->cycles;              /* the APU skips the extra time */
-        }
-        cpu_run_until(n, (d0 + (uint64_t)(line + 1) * 341) / 3);
+        n->nmi_cycle = line < VBLANK_LINE ? cycle_at(d0, VBLANK_LINE, 0) : cycle_at(d0, LINES_PER_FRAME + VBLANK_LINE, 0);
+        n->io_safe_cycle = (line >= VBLANK_LINE && line < PRERENDER_LINE) ? cycle_at(d0, PRERENDER_LINE, 0) : 0;
+        if (line < VISIBLE_LINES) render_visible_line(n, line);
+        else if (line == VBLANK_LINE) start_vblank(n);
+        else if (line == PRERENDER_LINE) prerender_line(n, d0);
+        if (line == VISIBLE_LINES && nes_overclock_lines > 0) d0 = run_overclock_lines(n, d0);
+        cpu_run_until(n, cycle_at(d0, (uint64_t)line + 1, 0));
         apu_run(&n->apu, n->cycles);
     }
-    n->dot_base = d0 + 262ull * 341;
+    n->dot_base = d0 + (uint64_t)LINES_PER_FRAME * DOTS_PER_LINE;
     n->frame++;
 }
 

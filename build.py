@@ -1,31 +1,52 @@
-"""Build the port: regenerate the recompiled C from your ROM and compile both runners with zig cc.
+"""Build the port with zig cc.
 
-Usage: python -I port/build.py ROM [--zig PATH] [--verify] [--get-sdl]
-       python -I port/build.py --release [--version X.Y.Z] [--zig PATH]
+Usage: python -I build.py ROM [--zig PATH] [--verify] [--get-sdl]
+       python -I build.py --release [--version X.Y.Z] [--zig PATH]
 
-  --release                  builds the distributable Windows zip (dist/EggIsland-X.Y.Z-windows-x64.zip) WITHOUT a
-                             ROM: the front ends run the game's code from the player's ROM with the interpreter, so
-                             the executables contain no game code at all. Widescreen patches apply there too.
-
+Normal build (needs your ROM): regenerates the recompiled C from it (gen/) and compiles
   build/egg_island.exe       Windows front end (Win32 API only)
   build/egg_island_sdl(.exe) portable SDL2 front end (gamepad, key config, fullscreen); on Windows the SDL2
-                             MinGW dev package is used from port/third_party (--get-sdl downloads it from the
+                             MinGW dev package is used from third_party (--get-sdl downloads it from the
                              official libsdl-org GitHub release), elsewhere `sdl2-config` must be available
+  build/headless.exe         reference interpreter core (no window)
+  build/headless_recomp.exe  recompiled core (no window)
+  --verify                   runs both headless cores for 3600 frames of scripted play + 8000 frames of attract
+                             demo and compares RAM at every idle checkpoint (each NMI that interrupts the main
+                             idle loop, i.e. after the frame's work is done; dead stack excluded, idle-loop return
+                             frames canonicalized) and checks that nothing falls back to the interpreter.
 
-  build/headless.exe         reference interpreter core
-  build/headless_recomp.exe  recompiled core (generated from the ROM into port/gen/)
-  --verify                   runs both for 3600 frames of scripted play + 8000 frames of attract demo and
-                             compares RAM at every idle checkpoint (each NMI that interrupts the main idle
-                             loop, i.e. after the frame's work is done; dead stack excluded, idle-loop
-                             return frames canonicalized) and checks that nothing falls back. Frame-exact
-                             comparison is not used because hand-written routines run atomically, so a
-                             frame boundary can fall "inside" them in the interpreter but not in the port.
+Release build (no ROM involved): --release builds dist/EggIsland-X.Y.Z-windows-x64.zip. Its front ends run the
+game's code from the player's ROM with the interpreter, so the executables contain no game code at all.
 """
 import glob, os, shutil, subprocess, sys, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+EXE = ".exe" if os.name == "nt" else ""
+SDL_VERSION = "2.32.10"
 
+# ---- what goes into each program ---------------------------------------------------------------------
+CORE = ["cpu.c", "nes.c", "apu.c", "widescreen.c", "ws_hooks.c", "gen/ws_table.c"]   # in every program
+CFLAGS = ["-O2", "-Wall", "-Wno-unused-parameter"]
+WIN_TARGET = ["-target", "x86_64-windows-gnu"]
+WIN32_LIBS = ["-lgdi32", "-luser32", "-lwinmm", "-lcomdlg32", "-Wl,--subsystem,windows"]
+
+def recomp_objs(banks):
+    """the recompiled core: generated code, the oracle, and the optional hand-written routines"""
+    hand = ["handwritten.c"] if os.path.exists(os.path.join(HERE, "handwritten.c")) else []
+    return ["gen/recomp.c", "oracle.c"] + hand + ["build/obj/r%s.o" % b for b in banks]
+
+def sdl_root():
+    roots = glob.glob(os.path.join(HERE, "third_party", "SDL2-*", "x86_64-w64-mingw32"))
+    return roots[0] if roots else None
+
+def sdl_args(root):
+    """compile and link arguments for the SDL2 MinGW package"""
+    return (["-I" + os.path.join(root, "include", "SDL2"), "-Dmain=SDL_main"],
+            [os.path.join(root, "lib", "libSDL2main.a"), os.path.join(root, "lib", "libSDL2.dll.a"),
+             "-lshell32", "-lcomdlg32", "-Wl,--subsystem,windows"])
+
+# ---- tools ---------------------------------------------------------------------------------------------
 def find_zig(arg):
     if arg: return arg
     z = shutil.which("zig")
@@ -43,13 +64,18 @@ def run(cmd, **kw):
     if r.returncode: sys.exit("failed: %s" % " ".join(cmd))
     return r
 
-WS = ["ws_hooks.c", "gen/ws_table.c"]               # widescreen patches, in every build
+def get_sdl():
+    dest = os.path.join(HERE, "third_party")
+    if glob.glob(os.path.join(dest, "SDL2-*")): return
+    os.makedirs(dest, exist_ok=True)
+    url = ("https://github.com/libsdl-org/SDL/releases/download/release-%s/SDL2-devel-%s-mingw.zip"
+           % (SDL_VERSION, SDL_VERSION))
+    zpath = os.path.join(dest, "sdl2.zip")
+    print("downloading", url)
+    urllib.request.urlretrieve(url, zpath)
+    zipfile.ZipFile(zpath).extractall(dest)
 
-def port_objs():
-    """C files of the recompiled core besides gen/: hand-written replacements are optional"""
-    extra = ["handwritten.c"] if os.path.exists(os.path.join(HERE, "handwritten.c")) else []
-    return ["gen/recomp.c", "oracle.c"] + extra
-
+# ---- widescreen patch table ----------------------------------------------------------------------------
 KINDS = {"hook": "WS_HOOK", "wshook": "WS_WSHOOK", "wsjump": "WS_WSJUMP", "imm": "WS_IMM"}
 
 def gen_ws_table():
@@ -68,104 +94,82 @@ def gen_ws_table():
             decl.append("%s %s(NES *n);" % ("uint16_t" if kind == "wsjump" else "void", fn))
         rows.append("    { 0x%X, %s, 0x%04X, (void (*)(void))%s }," % (bank, KINDS[kind], addr, fn))
     out = ["/* GENERATED by build.py from ws_patches.txt (no ROM data) - do not edit */", '#include "../nes.h"',
-           "extern int ws_spawn_extra, ws_spawn_cur;"] + decl + funcs + \
-          ["const WsPatch ws_patches[] = {"] + rows + ["};", "const int ws_patch_count = %d;" % len(rows)]
+           "extern int ws_spawn_extra, ws_spawn_cur;"] + decl + funcs
+    out += ["const WsPatch ws_patches[] = {"] + rows + ["};", "const int ws_patch_count = %d;" % len(rows)]
     open(os.path.join(HERE, "gen", "ws_table.c"), "w").write("\n".join(out) + "\n")
 
-def main():
-    args = sys.argv[1:]
-    if not args: sys.exit(__doc__)
-    zig = find_zig(args[args.index("--zig") + 1] if "--zig" in args else None)
-    if "--release" in args:
-        release(zig, args[args.index("--version") + 1] if "--version" in args else "0.0.0")
-        return
-    rom = os.path.abspath(args[0])
-    exe = ".exe" if os.name == "nt" else ""
-    gen_ws_table()
+# ---- normal build --------------------------------------------------------------------------------------
+def recompile(zig, rom):
+    """ROM -> gen/recomp*.c -> build/obj/r<bank>.o; returns the bank list"""
     os.makedirs(os.path.join(HERE, "build", "obj"), exist_ok=True)
     run([sys.executable, "-I", "recomp.py", rom, os.path.join("gen", "recomp.c")])
-    banks = sorted(f[len("recomp_bank"):-2] for f in os.listdir(os.path.join(HERE, "gen")) if f.startswith("recomp_bank"))
+    gen = os.path.join(HERE, "gen")
+    banks = sorted(f[len("recomp_bank"):-2] for f in os.listdir(gen) if f.startswith("recomp_bank"))
     with ThreadPoolExecutor() as ex:
         list(ex.map(lambda b: run([zig, "cc", "-O1", "-c", "-Wno-unused-label", "gen/recomp_bank%s.c" % b,
                                    "-o", "build/obj/r%s.o" % b]), banks))
-    common = ["-O2", "-Wall", "-Wno-unused-parameter", "cpu.c", "nes.c", "apu.c", "widescreen.c", "headless.c"] + WS
-    run([zig, "cc"] + common + ["-o", "build/headless" + exe])
-    run([zig, "cc", "-DRECOMP"] + common + port_objs() + ["build/obj/r%s.o" % b for b in banks]
-        + ["-o", "build/headless_recomp" + exe])
+    return banks
+
+def build_sdl(zig, objs):
+    srcs = ["play_sdl.c"] + CORE + objs
     if os.name == "nt":
-        run([zig, "cc", "-O2", "-DRECOMP", "-Wall", "-Wno-unused-parameter", "-target", "x86_64-windows-gnu",
-             "play_win32.c", "cpu.c", "nes.c", "apu.c", "widescreen.c"] + WS + port_objs()
-            + ["build/obj/r%s.o" % b for b in banks]
-            + ["-lgdi32", "-luser32", "-lwinmm", "-lcomdlg32", "-Wl,--subsystem,windows", "-o", "build/egg_island.exe"])
-    if "--get-sdl" in args and os.name == "nt": get_sdl()
-    built_sdl = build_sdl(zig, exe, banks)
-    print("built build/headless%s, build/headless_recomp%s%s%s" % (exe, exe, ", build/egg_island.exe" if os.name == "nt" else "",
-                                                             ", build/egg_island_sdl" + exe if built_sdl else " (SDL front end skipped: no SDL2)"))
-    if "--verify" in args:
-        verify(rom, exe)
-
-SDL_VERSION = "2.32.10"
-
-def get_sdl():
-    dest = os.path.join(HERE, "third_party")
-    if glob.glob(os.path.join(dest, "SDL2-*")): return
-    os.makedirs(dest, exist_ok=True)
-    url = "https://github.com/libsdl-org/SDL/releases/download/release-%s/SDL2-devel-%s-mingw.zip" % (SDL_VERSION, SDL_VERSION)
-    zpath = os.path.join(dest, "sdl2.zip")
-    print("downloading", url)
-    urllib.request.urlretrieve(url, zpath)
-    zipfile.ZipFile(zpath).extractall(dest)
-
-def build_sdl(zig, exe, banks):
-    objs = port_objs() + ["build/obj/r%s.o" % b for b in banks]
-    srcs = ["play_sdl.c", "cpu.c", "nes.c", "apu.c", "widescreen.c"] + WS + objs
-    if os.name == "nt":
-        roots = glob.glob(os.path.join(HERE, "third_party", "SDL2-*", "x86_64-w64-mingw32"))
-        if not roots: return False
-        s = roots[0]
-        run([zig, "cc", "-O2", "-DRECOMP", "-Wall", "-Wno-unused-parameter", "-target", "x86_64-windows-gnu",
-             "-I" + os.path.join(s, "include", "SDL2"), "-Dmain=SDL_main"] + srcs
-            + [os.path.join(s, "lib", "libSDL2main.a"), os.path.join(s, "lib", "libSDL2.dll.a"), "-lshell32", "-lcomdlg32",
-               "-Wl,--subsystem,windows", "-o", "build/egg_island_sdl.exe"])
-        shutil.copy(os.path.join(s, "bin", "SDL2.dll"), os.path.join(HERE, "build", "SDL2.dll"))
+        root = sdl_root()
+        if not root: return False
+        cflags, libs = sdl_args(root)
+        run([zig, "cc", "-DRECOMP"] + CFLAGS + WIN_TARGET + cflags + srcs + libs + ["-o", "build/egg_island_sdl.exe"])
+        shutil.copy(os.path.join(root, "bin", "SDL2.dll"), os.path.join(HERE, "build", "SDL2.dll"))
         return True
     cfg = shutil.which("sdl2-config")
     if not cfg: return False
     flags = subprocess.run([cfg, "--cflags", "--libs"], capture_output=True, text=True).stdout.split()
-    run([zig, "cc", "-O2", "-DRECOMP", "-Wall", "-Wno-unused-parameter"] + srcs + flags + ["-o", "build/egg_island_sdl"])
+    run([zig, "cc", "-DRECOMP"] + CFLAGS + srcs + flags + ["-o", "build/egg_island_sdl"])
     return True
 
+def build(zig, rom, args):
+    gen_ws_table()
+    banks = recompile(zig, rom)
+    objs = recomp_objs(banks)
+    run([zig, "cc"] + CFLAGS + CORE + ["headless.c", "-o", "build/headless" + EXE])
+    run([zig, "cc", "-DRECOMP"] + CFLAGS + CORE + ["headless.c"] + objs + ["-o", "build/headless_recomp" + EXE])
+    built = ["build/headless" + EXE, "build/headless_recomp" + EXE]
+    if os.name == "nt":
+        run([zig, "cc", "-DRECOMP"] + CFLAGS + WIN_TARGET + ["play_win32.c"] + CORE + objs + WIN32_LIBS
+            + ["-o", "build/egg_island.exe"])
+        built.append("build/egg_island.exe")
+    if "--get-sdl" in args and os.name == "nt": get_sdl()
+    if build_sdl(zig, objs): built.append("build/egg_island_sdl" + EXE)
+    else: built.append("(SDL front end skipped: no SDL2)")
+    print("built " + ", ".join(built))
+
+# ---- release build -------------------------------------------------------------------------------------
 def release(zig, version):
     """Windows release without game code: interpreter front ends, no recompiled code, no ROM involved."""
-    import zipfile
     gen_ws_table()
     get_sdl()
-    roots = glob.glob(os.path.join(HERE, "third_party", "SDL2-*", "x86_64-w64-mingw32"))
-    if not roots: sys.exit("SDL2 development package missing")
-    sdl = roots[0]
+    root = sdl_root()
+    if not root: sys.exit("SDL2 development package missing")
     out = os.path.join(HERE, "dist", "EggIsland")
     if os.path.isdir(out): shutil.rmtree(out)
     os.makedirs(out)
-    core = ["cpu.c", "nes.c", "apu.c", "widescreen.c"] + WS
-    for src in core:                                    # guard: nothing generated from a ROM may be linked
+    for src in CORE:                                  # guard: nothing generated from a ROM may be linked
         if "recomp" in src or src == "handwritten.c": sys.exit("release must not link %s" % src)
-    flags = ["-O2", "-Wall", "-Wno-unused-parameter", "-target", "x86_64-windows-gnu", "-s"]
-    run([zig, "cc"] + flags + ["play_win32.c"] + core
-        + ["-lgdi32", "-luser32", "-lwinmm", "-lcomdlg32", "-Wl,--subsystem,windows", "-o", os.path.join(out, "egg_island.exe")])
-    run([zig, "cc"] + flags + ["-I" + os.path.join(sdl, "include", "SDL2"), "-Dmain=SDL_main", "play_sdl.c"] + core
-        + [os.path.join(sdl, "lib", "libSDL2main.a"), os.path.join(sdl, "lib", "libSDL2.dll.a"), "-lshell32", "-lcomdlg32",
-           "-Wl,--subsystem,windows", "-o", os.path.join(out, "egg_island_sdl.exe")])
+    flags = CFLAGS + WIN_TARGET + ["-s"]
+    run([zig, "cc"] + flags + ["play_win32.c"] + CORE + WIN32_LIBS + ["-o", os.path.join(out, "egg_island.exe")])
+    cflags, libs = sdl_args(root)
+    run([zig, "cc"] + flags + cflags + ["play_sdl.c"] + CORE + libs + ["-o", os.path.join(out, "egg_island_sdl.exe")])
     for junk in glob.glob(os.path.join(out, "*.pdb")) + glob.glob(os.path.join(out, "*.lib")): os.remove(junk)
-    shutil.copy(os.path.join(sdl, "bin", "SDL2.dll"), out)
-    sdl_root = os.path.dirname(sdl)
-    lic = (glob.glob(os.path.join(sdl_root, "LICENSE.txt")) + glob.glob(os.path.join(sdl_root, "COPYING.txt")))
+
+    shutil.copy(os.path.join(root, "bin", "SDL2.dll"), out)
+    lic = glob.glob(os.path.join(os.path.dirname(root), "LICENSE.txt")) + \
+          glob.glob(os.path.join(os.path.dirname(root), "COPYING.txt"))
     if lic: shutil.copy(lic[0], os.path.join(out, "SDL2-LICENSE.txt"))
     shutil.copy(os.path.join(HERE, "egg_island.cfg.example"), out)
     for name, dst in (("LICENSE", "LICENSE.txt"), ("release_readme.txt", "README.txt")):
-        src = os.path.join(HERE, name) if os.path.exists(os.path.join(HERE, name)) else os.path.join(HERE, "public", name)
+        src = os.path.join(HERE, name)
+        if not os.path.exists(src): src = os.path.join(HERE, "public", name)
         text = open(src, encoding="utf-8").read().replace("{VERSION}", version)
         open(os.path.join(out, dst), "w", encoding="utf-8", newline="\r\n").write(text)
-    os.makedirs(os.path.join(HERE, "dist"), exist_ok=True)
+
     zpath = os.path.join(HERE, "dist", "EggIsland-%s-windows-x64.zip" % version)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for name in sorted(os.listdir(out)):
@@ -174,7 +178,8 @@ def release(zig, version):
         print("  %-26s %9d bytes" % (name, os.path.getsize(os.path.join(out, name))))
     print("release:", zpath)
 
-def verify(rom, exe):
+# ---- verification --------------------------------------------------------------------------------------
+def verify(rom):
     os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
     script = os.path.join(HERE, "out", "verify_inputs.txt")
     lines = []
@@ -186,7 +191,7 @@ def verify(rom, exe):
         outs = []
         for name in ("headless", "headless_recomp"):
             env = dict(os.environ, FALLBACK_LOG=os.path.join(HERE, "out", "fallback.txt"))
-            r = subprocess.run([os.path.join(HERE, "build", name + exe), rom, str(frames), "-n"] + extra,
+            r = subprocess.run([os.path.join(HERE, "build", name + EXE), rom, str(frames), "-n"] + extra,
                                cwd=HERE, capture_output=True, text=True, env=env)
             outs.append(r.stdout); print(r.stderr.strip())
         same = outs[0] == outs[1]
@@ -195,6 +200,17 @@ def verify(rom, exe):
               % (frames, "IDENTICAL" if same else "DIFFERENT", outs[0].count("nmi "), fb or "none"))
         ok &= same
     sys.exit(0 if ok else 1)
+
+def main():
+    args = sys.argv[1:]
+    if not args: sys.exit(__doc__)
+    zig = find_zig(args[args.index("--zig") + 1] if "--zig" in args else None)
+    if "--release" in args:
+        release(zig, args[args.index("--version") + 1] if "--version" in args else "0.0.0")
+        return
+    rom = os.path.abspath(args[0])
+    build(zig, rom, args)
+    if "--verify" in args: verify(rom)
 
 if __name__ == "__main__":
     main()

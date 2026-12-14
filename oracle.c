@@ -55,16 +55,23 @@ void call6502(NES *n, uint16_t target, uint16_t jsr_site) {
 
 static void report(const char *name, NES *got, NES *want) {
     fprintf(stderr, "ORACLE MISMATCH in %s\n", name);
-    fprintf(stderr, "  regs got  A=%02X X=%02X Y=%02X S=%02X P=%02X PC=%04X\n", got->a, got->x, got->y, got->s, got->p, got->pc);
-    fprintf(stderr, "  regs want A=%02X X=%02X Y=%02X S=%02X P=%02X PC=%04X\n", want->a, want->x, want->y, want->s, want->p, want->pc);
+    fprintf(stderr, "  regs got  A=%02X X=%02X Y=%02X S=%02X P=%02X PC=%04X\n",
+            got->a, got->x, got->y, got->s, got->p, got->pc);
+    fprintf(stderr, "  regs want A=%02X X=%02X Y=%02X S=%02X P=%02X PC=%04X\n",
+            want->a, want->x, want->y, want->s, want->p, want->pc);
     int shown = 0;
     for (int i = 0; i < 0x800 && shown < 24; i++)
-        if (got->ram[i] != want->ram[i]) { fprintf(stderr, "  ram[%03X] got %02X want %02X\n", i, got->ram[i], want->ram[i]); shown++; }
+        if (got->ram[i] != want->ram[i]) {
+            fprintf(stderr, "  ram[%03X] got %02X want %02X\n", i, got->ram[i], want->ram[i]);
+            shown++;
+        }
     if (memcmp(got->vram, want->vram, sizeof got->vram)) fprintf(stderr, "  VRAM differs\n");
     if (memcmp(got->palette, want->palette, sizeof got->palette)) fprintf(stderr, "  palette differs\n");
     if (memcmp(got->oam, want->oam, sizeof got->oam)) fprintf(stderr, "  OAM differs\n");
-    if (memcmp(got->regs, want->regs, sizeof got->regs) || got->bank_select != want->bank_select) fprintf(stderr, "  mapper differs\n");
-    if (got->v != want->v || got->t != want->t || got->w != want->w || got->ppuctrl != want->ppuctrl) fprintf(stderr, "  PPU registers differ\n");
+    if (memcmp(got->regs, want->regs, sizeof got->regs) || got->bank_select != want->bank_select)
+        fprintf(stderr, "  mapper differs\n");
+    if (got->v != want->v || got->t != want->t || got->w != want->w || got->ppuctrl != want->ppuctrl)
+        fprintf(stderr, "  PPU registers differ\n");
 }
 
 /* HW_DISABLE="hw_A,hw_B" turns individual hand-written routines off (to test nested ones) */
@@ -79,7 +86,8 @@ static int disabled(const char *name) {
 
 static NES shadow_stack[8];                           /* one shadow per nesting level */
 static int depth;
-static int hw_oracle_at(NES *n, NES *shp, void (*fn)(NES *), const char *name, int io_class, uint64_t until, uint16_t end_pc);
+static int hw_oracle_at(NES *n, NES *shp, void (*fn)(NES *), const char *name, int io_class, uint64_t until,
+                        uint16_t end_pc);
 int hw_oracle(NES *n, void (*fn)(NES *), const char *name, int io_class, uint64_t until, uint16_t end_pc) {
     if (depth >= 8) return 0;
     depth++;
@@ -87,7 +95,8 @@ int hw_oracle(NES *n, void (*fn)(NES *), const char *name, int io_class, uint64_
     depth--;
     return r;
 }
-static int hw_oracle_at(NES *n, NES *shp, void (*fn)(NES *), const char *name, int io_class, uint64_t until, uint16_t end_pc) {
+static int hw_oracle_at(NES *n, NES *shp, void (*fn)(NES *), const char *name, int io_class, uint64_t until,
+                        uint16_t end_pc) {
 #define sh (*shp)
     if (verify < 0) verify = getenv("ORACLE_VERIFY") != NULL;
     if (disabled(name)) return 0;
@@ -124,7 +133,8 @@ static int hw_oracle_at(NES *n, NES *shp, void (*fn)(NES *), const char *name, i
             for (int i = 0; same && i < got_log.len; i++)
                 same = got_log.w[i].addr == want_log.w[i].addr && got_log.w[i].val == want_log.w[i].val;
             if (!same) {
-                fprintf(stderr, "ORACLE MISMATCH in %s: APU writes differ (%d vs %d)\n", name, got_log.len, want_log.len);
+                fprintf(stderr, "ORACLE MISMATCH in %s: APU writes differ (%d vs %d)\n",
+                        name, got_log.len, want_log.len);
                 for (int i = 0; i < got_log.len || i < want_log.len; i++)
                     fprintf(stderr, "  #%d got %04X=%02X  want %04X=%02X\n", i,
                             i < got_log.len ? got_log.w[i].addr : 0, i < got_log.len ? got_log.w[i].val : 0,

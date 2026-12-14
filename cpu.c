@@ -42,7 +42,10 @@ static void patches_init(void) {
     static int done;
     if (done) return;
     done = 1;
-    for (int i = 0; i < ws_patch_count; i++) patch_map[ws_patches[i].addr >> 3] |= (uint8_t)(1 << (ws_patches[i].addr & 7));
+    for (int i = 0; i < ws_patch_count; i++) {
+        uint16_t a = ws_patches[i].addr;
+        patch_map[a >> 3] |= (uint8_t)(1 << (a & 7));
+    }
 }
 static void apply_patches(NES *n) {
     for (int i = 0; i < ws_patch_count; i++) {
@@ -60,10 +63,24 @@ static uint16_t a_zp(NES *n)  { return RD(n->pc++); }
 static uint16_t a_zpx(NES *n) { return (uint8_t)(RD(n->pc++) + n->x); }
 static uint16_t a_zpy(NES *n) { return (uint8_t)(RD(n->pc++) + n->y); }
 static uint16_t a_abs(NES *n) { return fetch16(n); }
-static uint16_t a_abx(NES *n, int pen) { uint16_t b = fetch16(n), e = b + n->x; if (pen && (b ^ e) & 0xFF00) extra++; return e; }
-static uint16_t a_aby(NES *n, int pen) { uint16_t b = fetch16(n), e = b + n->y; if (pen && (b ^ e) & 0xFF00) extra++; return e; }
+/* indexed modes: pen = the instruction takes an extra cycle when the index crosses a page */
+static uint16_t a_abx(NES *n, int pen) {
+    uint16_t b = fetch16(n), e = b + n->x;
+    if (pen && (b ^ e) & 0xFF00) extra++;
+    return e;
+}
+static uint16_t a_aby(NES *n, int pen) {
+    uint16_t b = fetch16(n), e = b + n->y;
+    if (pen && (b ^ e) & 0xFF00) extra++;
+    return e;
+}
 static uint16_t a_izx(NES *n) { uint8_t z = RD(n->pc++) + n->x; return RD(z) | (RD((uint8_t)(z + 1)) << 8); }
-static uint16_t a_izy(NES *n, int pen) { uint8_t z = RD(n->pc++); uint16_t b = RD(z) | (RD((uint8_t)(z + 1)) << 8), e = b + n->y; if (pen && (b ^ e) & 0xFF00) extra++; return e; }
+static uint16_t a_izy(NES *n, int pen) {
+    uint8_t z = RD(n->pc++);
+    uint16_t b = RD(z) | (RD((uint8_t)(z + 1)) << 8), e = b + n->y;
+    if (pen && (b ^ e) & 0xFF00) extra++;
+    return e;
+}
 
 static void branch(NES *n, int cond) {
     int8_t off = (int8_t)RD(n->pc++);
@@ -232,7 +249,8 @@ void cpu_run_until_interp(NES *n, uint64_t cycle) {
             if (n->pc == trace_routine_pc && trace_depth < 0) { trace_depth = n->s; trace_start = n->cycles; }
             else if (trace_depth >= 0 && n->s == trace_depth && nes_read(n, n->pc) == 0x60) {
                 cpu_step(n);
-                fprintf(stderr, "routine %04X start=%llu end=%llu\n", trace_routine_pc, (unsigned long long)trace_start, (unsigned long long)n->cycles);
+                fprintf(stderr, "routine %04X start=%llu end=%llu\n", trace_routine_pc,
+                        (unsigned long long)trace_start, (unsigned long long)n->cycles);
                 trace_depth = -1;
                 continue;
             }
