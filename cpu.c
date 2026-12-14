@@ -30,6 +30,31 @@ const uint8_t base_cycles[256] = {
 #define PULL() RD(0x100 + ++n->s)
 
 static int extra;
+/* widescreen patches (ws_patches.txt -> gen/ws_table.c): the same hooks and operand overrides the recompiled
+ * code gets, applied here so the interpreter-only build has every widescreen feature */
+static int imm_ovr = -1;                           /* >= 0: value of the next immediate operand */
+static uint8_t imm8(NES *n) {
+    if (imm_ovr >= 0) { uint8_t v = (uint8_t)imm_ovr; imm_ovr = -1; n->pc++; return v; }
+    return RD(n->pc++);
+}
+static uint8_t patch_map[8192];
+static void patches_init(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    for (int i = 0; i < ws_patch_count; i++) patch_map[ws_patches[i].addr >> 3] |= (uint8_t)(1 << (ws_patches[i].addr & 7));
+}
+static void apply_patches(NES *n) {
+    for (int i = 0; i < ws_patch_count; i++) {
+        const WsPatch *p = &ws_patches[i];
+        if (p->addr != n->pc || prg_bank_of(n, n->pc) != p->bank) continue;
+        if (p->kind == WS_HOOK) ((void (*)(NES *))p->fn)(n);
+        else if (!ws_spawn_extra) continue;
+        else if (p->kind == WS_WSHOOK) ((void (*)(NES *))p->fn)(n);
+        else if (p->kind == WS_WSJUMP) { uint16_t t = ((uint16_t (*)(NES *))p->fn)(n); if (t) { n->pc = t; return; } }
+        else if (p->kind == WS_IMM) imm_ovr = ((uint8_t (*)(NES *))p->fn)(n);
+    }
+}
 static uint16_t fetch16(NES *n) { uint16_t lo = RD(n->pc++); return lo | (RD(n->pc++) << 8); }
 static uint16_t a_zp(NES *n)  { return RD(n->pc++); }
 static uint16_t a_zpx(NES *n) { return (uint8_t)(RD(n->pc++) + n->x); }
@@ -59,12 +84,14 @@ void cpu_irq(NES *n) {
 #define RMW(addrexpr, fn) do { uint16_t ad = addrexpr; WR(ad, fn(n, RD(ad))); } while (0)
 
 int cpu_step(NES *n) {
+    patches_init();
+    if ((patch_map[n->pc >> 3] >> (n->pc & 7)) & 1 && !n->is_shadow) apply_patches(n);
     uint8_t op = RD(n->pc++);
     uint16_t ad; uint8_t m;
     extra = 0;
     switch (op) {
     /* loads */
-    case 0xA9: n->a = RD(n->pc++); SETZN(n->a); break;
+    case 0xA9: n->a = imm8(n); SETZN(n->a); break;
     case 0xA5: n->a = RD(a_zp(n)); SETZN(n->a); break;
     case 0xB5: n->a = RD(a_zpx(n)); SETZN(n->a); break;
     case 0xAD: n->a = RD(a_abs(n)); SETZN(n->a); break;
@@ -72,12 +99,12 @@ int cpu_step(NES *n) {
     case 0xB9: n->a = RD(a_aby(n, 1)); SETZN(n->a); break;
     case 0xA1: n->a = RD(a_izx(n)); SETZN(n->a); break;
     case 0xB1: n->a = RD(a_izy(n, 1)); SETZN(n->a); break;
-    case 0xA2: n->x = RD(n->pc++); SETZN(n->x); break;
+    case 0xA2: n->x = imm8(n); SETZN(n->x); break;
     case 0xA6: n->x = RD(a_zp(n)); SETZN(n->x); break;
     case 0xB6: n->x = RD(a_zpy(n)); SETZN(n->x); break;
     case 0xAE: n->x = RD(a_abs(n)); SETZN(n->x); break;
     case 0xBE: n->x = RD(a_aby(n, 1)); SETZN(n->x); break;
-    case 0xA0: n->y = RD(n->pc++); SETZN(n->y); break;
+    case 0xA0: n->y = imm8(n); SETZN(n->y); break;
     case 0xA4: n->y = RD(a_zp(n)); SETZN(n->y); break;
     case 0xB4: n->y = RD(a_zpx(n)); SETZN(n->y); break;
     case 0xAC: n->y = RD(a_abs(n)); SETZN(n->y); break;
@@ -110,7 +137,7 @@ int cpu_step(NES *n) {
     case 0x28: n->p = (PULL() & ~FB) | FU; break;
     /* logic / arithmetic */
 #define ALU(base, expr) \
-    case base + 0x09: m = RD(n->pc++); expr; break; \
+    case base + 0x09: m = imm8(n); expr; break; \
     case base + 0x05: m = RD(a_zp(n)); expr; break; \
     case base + 0x15: m = RD(a_zpx(n)); expr; break; \
     case base + 0x0D: m = RD(a_abs(n)); expr; break; \
@@ -124,10 +151,10 @@ int cpu_step(NES *n) {
     ALU(0x60, op_adc(n, m))
     ALU(0xE0, op_adc(n, (uint8_t)~m))
     ALU(0xC0, op_cmp(n, n->a, m))
-    case 0xE0: op_cmp(n, n->x, RD(n->pc++)); break;
+    case 0xE0: op_cmp(n, n->x, imm8(n)); break;
     case 0xE4: op_cmp(n, n->x, RD(a_zp(n))); break;
     case 0xEC: op_cmp(n, n->x, RD(a_abs(n))); break;
-    case 0xC0: op_cmp(n, n->y, RD(n->pc++)); break;
+    case 0xC0: op_cmp(n, n->y, imm8(n)); break;
     case 0xC4: op_cmp(n, n->y, RD(a_zp(n))); break;
     case 0xCC: op_cmp(n, n->y, RD(a_abs(n))); break;
     case 0x24: m = RD(a_zp(n)); goto bit;
@@ -214,3 +241,13 @@ void cpu_run_until_interp(NES *n, uint64_t cycle) {
     }
 }
 void (*cpu_run_until)(NES *n, uint64_t cycle) = cpu_run_until_interp;
+
+/* run a 6502 subroutine to its RTS with the interpreter, as if called by a JSR at jsr_site */
+void cpu_call_interp(NES *n, uint16_t target, uint16_t jsr_site) {
+    uint16_t ret = (uint16_t)(jsr_site + 2);
+    uint8_t s_before = n->s;
+    PUSH(ret >> 8); PUSH(ret & 0xFF);
+    n->cycles += 6;
+    n->pc = target;
+    while (!(n->pc == (uint16_t)(ret + 1) && n->s == s_before)) cpu_step(n);
+}

@@ -86,20 +86,54 @@ static uint8_t read_pad(SDL_GameController *gc) {
     return b;
 }
 
+#ifdef _WIN32
+#include <windows.h>
+#include <commdlg.h>
+static int pick_rom(char *path, int size) {
+    OPENFILENAMEA o = {0};
+    path[0] = 0;
+    o.lStructSize = sizeof o; o.lpstrFilter = "NES ROM (*.nes)\0*.nes\0All files\0*.*\0";
+    o.lpstrFile = path; o.nMaxFile = (DWORD)size; o.lpstrTitle = "Egg Island - select your Adventure Island II (NES) ROM";
+    o.Flags = OFN_FILEMUSTEXIST;
+    return GetOpenFileNameA(&o);
+}
+#else
+static int pick_rom(char *path, int size) { (void)path; (void)size; return 0; }
+#endif
+
 int main(int argc, char **argv) {
-    const char *rom = "adventure2.nes", *cfg = "egg_island.cfg";
+    /* the ROM: command line, else the one used last time (egg_island.ini next to the program), else ask */
+    static char rom[1024], ini[1100];
+    const char *cfg = "egg_island.cfg";
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--config") && i + 1 < argc) cfg = argv[++i];
-        else rom = argv[i];
+        else snprintf(rom, sizeof rom, "%s", argv[i]);
     }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 1;
     }
-    if (nes_load(&nes, rom)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg Island",
-            "Could not load the ROM. Pass the path to your Adventure Island II (NES) ROM as an argument.", NULL);
-        return 1;
+    { char *base = SDL_GetBasePath(); snprintf(ini, sizeof ini, "%segg_island.ini", base ? base : ""); SDL_free(base); }
+    if (!rom[0]) rom_path_recall(ini, rom, sizeof rom);
+    for (;;) {
+        FILE *t = rom[0] ? fopen(rom, "rb") : NULL;
+        if (t) fclose(t);
+        else if (!pick_rom(rom, sizeof rom)) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg Island",
+                "No ROM selected. Drag your Adventure Island II (NES) ROM onto egg_island_sdl, or pass its path as an argument.", NULL);
+            return 1;
+        }
+        if (nes_load(&nes, rom)) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Egg Island", "Could not load that file as an MMC3 NES ROM.", NULL);
+            rom[0] = 0; continue;
+        }
+        if (!nes_is_expected_game(&nes)) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Egg Island",
+                "That ROM is not Adventure Island II (NES). Please pick your Adventure Island II ROM.", NULL);
+            rom[0] = 0; continue;
+        }
+        break;
     }
+    rom_path_remember(ini, rom);
     load_config(cfg);
 #ifdef RECOMP
     cpu_run_until = run_recomp;

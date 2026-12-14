@@ -74,12 +74,20 @@ extern int ws_spawn_extra;
  * so audio keeps its speed. 0 = original timing (used with widescreen, which keeps more objects alive). */
 extern int nes_overclock_lines;
 extern int apu_frozen;                                       /* 1 while the overclock lines run */
+/* widescreen patches by game address (ws_patches.txt, compiled into gen/ws_table.c by build.py) */
+enum { WS_HOOK, WS_WSHOOK, WS_WSJUMP, WS_IMM };
+typedef struct { uint8_t bank, kind; uint16_t addr; void (*fn)(void); } WsPatch;
+extern const WsPatch ws_patches[]; extern const int ws_patch_count;
+void cpu_call_interp(NES *n, uint16_t target, uint16_t jsr_site);   /* JSR + run to the RTS (interpreter) */
 extern int ws_check;                                          /* 1 = collect self-check statistics */                                    /* extra spawn distance (pixels), 0 = original */                              /* per mille of playfield pixels matching the PPU */
 /* APU write logging, used by the oracle so hand-written routines keep the original's audio timing */
 typedef struct { uint64_t cycle; uint16_t addr; uint8_t val; } ApuWrite;
 typedef struct { ApuWrite w[2048]; int len; } ApuWriteLog;
 extern ApuWriteLog *apu_shadow_log;   /* non-NULL: APU writes of the shadow machine are recorded here */
 extern ApuWriteLog *apu_capture;      /* non-NULL: APU writes of the real machine are recorded, not applied */
+int nes_is_expected_game(NES *n);              /* 1 if the loaded ROM is the NES game the port is made for */
+int  rom_path_recall(const char *ini, char *out, int size);   /* last ROM used (egg_island.ini), 0 if none */
+void rom_path_remember(const char *ini, const char *rom);
 int nes_save_state(NES *n, const char *path);    /* 0 = ok */
 int nes_load_state(NES *n, const char *path);
 uint32_t nes_live_ram_hash(NES *n);

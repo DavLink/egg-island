@@ -8,7 +8,12 @@
  *   wsjump : widescreen only, returns 0 (run the game's code as is) or the game address to continue at */
 #include "nes.h"
 
-void call6502(NES *n, uint16_t target, uint16_t jsr_site);
+#ifdef RECOMP
+void call6502(NES *n, uint16_t target, uint16_t jsr_site);   /* through the recompiled code (oracle.c) */
+#define CALL_GAME call6502
+#else
+#define CALL_GAME cpu_call_interp                               /* interpreter build */
+#endif
 
 int ws_spawn_cur;   /* extra spawn distance used by the overridden spawn-column immediates (bank E $D9A6-$D9C4) */
 
@@ -51,7 +56,7 @@ void ws_SpawnSweep(NES *n) {
         busy = 1;
         for (int d = 0; d < ws_spawn_extra; d += 32) {
             ws_spawn_cur = d;
-            call6502(n, 0xD975, 0xD972);                    /* returns to $D975, where the real call goes on */
+            CALL_GAME(n, 0xD975, 0xD972);                    /* returns to $D975, where the real call goes on */
         }
         busy = 0;
     }

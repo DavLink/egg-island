@@ -4,6 +4,14 @@ Egg Island is a PC port of the NES game *Adventure Island II*, built by **static
 
 **This repository contains no game data.** There is no ROM, no graphics, no music, no level data and no code taken from the game. You need your own legally obtained *Adventure Island II* (NES, USA) ROM. Everything generated from it (`gen/`, `build/`, `out/`) stays on your machine and is ignored by git.
 
+## Download and play
+
+1. Download `EggIsland-<version>-windows-x64.zip` from the Releases page and unzip it anywhere.
+2. Start `egg_island_sdl.exe` (gamepad, fullscreen, key remapping) or `egg_island.exe` (no extra files).
+3. The first time, pick your ROM. It is remembered in `egg_island.ini` next to the programs.
+
+The release contains no game code. The programs read the 6502 code from your ROM when they start and run it on the port's NES interpreter, the same interpreter the recompiled build is verified against, so gameplay is identical. It is built without any ROM present (`python -I build.py --release --version X.Y.Z`).
+
 ## Features
 
 - **Exact gameplay:** the recompiled code is checked against a reference interpreter at every frame checkpoint.
@@ -13,9 +21,9 @@ Egg Island is a PC port of the NES game *Adventure Island II*, built by **static
 - **Option to remove the 8-sprites-per-line flicker:** F7.
 - **Gamepad support and key remapping:** SDL build.
 
-## Build
+## Build from source
 
-Needs Python 3 and [zig](https://ziglang.org) (`winget install zig.zig`).
+The source build recompiles the game's code from your ROM into native code. Needs Python 3 and [zig](https://ziglang.org) (`winget install zig.zig`).
 
 ```sh
 python -I build.py path/to/your_rom.nes --get-sdl --verify
@@ -31,6 +39,7 @@ python -I build.py path/to/your_rom.nes --get-sdl --verify
 |---|---|
 | `build/egg_island_sdl.exe` + `SDL2.dll` | Main front end: gamepad, key config, fullscreen |
 | `build/egg_island.exe` | Plain Win32 front end, no dependencies. Without a ROM argument it asks for the file. |
+| `dist/EggIsland-X.Y.Z-windows-x64.zip` | With `--release`: the distributable interpreter build, made without a ROM |
 | `build/headless_recomp.exe` | Recompiled core without a window (testing) |
 | `build/headless.exe` | Reference interpreter (testing) |
 
@@ -64,10 +73,14 @@ build/egg_island_sdl.exe path/to/your_rom.nes
 | `recomp.py` | Traces the game's code (with `dis6502.py` and `build_disasm.py`) and writes one C function per bank. Code it can't reach falls back to the interpreter one instruction at a time. |
 | `cpu.c`, `nes.c`, `apu.c` | The NES hardware layer: interpreter, memory map and MMC3, scanline PPU, APU |
 | `widescreen.c` | Draws the extra columns line by line from the level data, with the live palettes and tile banks |
-| `ws_patches.txt`, `ws_hooks.c` | Widescreen adjustments by address: wider spawn and despawn distances, the fruit reveal point, and object recording for the side areas. They only change a few numbers or call the game's own routines. |
+| `ws_patches.txt`, `ws_hooks.c` | Widescreen adjustments by address (applied by both the recompiled code and the interpreter): wider spawn and despawn distances, the fruit reveal point, and object recording for the side areas. They only change a few numbers or call the game's own routines. |
 | `oracle.c` | Infrastructure for checking replacement routines against the original on a copy of the machine |
 | `coverage.py` | Runs every area and many special states on both cores and compares them |
 | `play_win32.c`, `play_sdl.c`, `headless.c` | Front ends |
+
+## License
+
+Egg Island's own code is licensed under the **GNU General Public License v3.0** (`LICENSE`). The license covers only the port's code. It grants no rights to *Adventure Island II* or to any part of it.
 
 ## Legal
 

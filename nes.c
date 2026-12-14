@@ -352,6 +352,28 @@ uint32_t nes_live_ram_hash(NES *n) {
 /* ------------------------------------------------------------------ save states
  * The machine state is the NES struct minus the ROM pointers, framebuffer and audio buffer. */
 #define STATE_MAGIC 0x31534941u   /* "AIS1" */
+/* the cartridge's internal title in the last PRG bank ($FFE0), as on every copy of the game */
+int nes_is_expected_game(NES *n) {
+    if (n->prg_size < 0x2000) return 0;
+    return !memcmp(n->prg + n->prg_size - 0x20, "ADVENTURE ISLE 2", 16);
+}
+int rom_path_recall(const char *ini, char *out, int size) {
+    FILE *f = fopen(ini, "r");
+    if (!f) return 0;
+    char line[1100]; int ok = 0;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "rom=", 4)) {
+            line[strcspn(line, "\r\n")] = 0;
+            snprintf(out, (size_t)size, "%s", line + 4); ok = out[0] != 0;
+        }
+    fclose(f);
+    return ok;
+}
+void rom_path_remember(const char *ini, const char *rom) {
+    FILE *f = fopen(ini, "w");
+    if (f) { fprintf(f, "rom=%s\n", rom); fclose(f); }
+}
+
 int nes_save_state(NES *n, const char *path) {
     FILE *f = fopen(path, "wb");
     if (!f) return -1;

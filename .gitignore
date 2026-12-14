@@ -8,6 +8,7 @@
 gen/
 build/
 out/
+dist/
 third_party/
 
 # Local key config

@@ -133,10 +133,22 @@ static int pick_rom(char *path, int size) {
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     (void)prev; (void)show;
-    char rom[MAX_PATH] = "adventure2.nes";
+    /* the ROM: command line, else the one used last time (egg_island.ini next to the exe), else ask */
+    char rom[MAX_PATH] = "", ini[MAX_PATH + 32];
+    GetModuleFileNameA(0, ini, MAX_PATH);
+    { char *sl = strrchr(ini, '\\'); strcpy(sl ? sl + 1 : ini, "egg_island.ini"); }
     if (cmd && *cmd) { lstrcpynA(rom, cmd[0] == '"' ? cmd + 1 : cmd, MAX_PATH); char *q = strchr(rom, '"'); if (q) *q = 0; }
-    if (GetFileAttributesA(rom) == INVALID_FILE_ATTRIBUTES && !pick_rom(rom, MAX_PATH)) return 1;
-    if (nes_load(&nes, rom)) { MessageBoxA(0, "Could not load that file as an MMC3 NES ROM.", "Egg Island", MB_ICONERROR); return 1; }
+    else rom_path_recall(ini, rom, MAX_PATH);
+    for (;;) {
+        if (!rom[0] || GetFileAttributesA(rom) == INVALID_FILE_ATTRIBUTES) { if (!pick_rom(rom, MAX_PATH)) return 1; }
+        if (nes_load(&nes, rom)) { MessageBoxA(0, "Could not load that file as an MMC3 NES ROM.", "Egg Island", MB_ICONERROR); rom[0] = 0; continue; }
+        if (!nes_is_expected_game(&nes)) {
+            MessageBoxA(0, "That ROM is not Adventure Island II (NES). Please pick your Adventure Island II ROM.", "Egg Island", MB_ICONWARNING);
+            rom[0] = 0; continue;
+        }
+        break;
+    }
+    rom_path_remember(ini, rom);
 #ifdef RECOMP
     cpu_run_until = run_recomp;
 #endif
