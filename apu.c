@@ -110,13 +110,15 @@ static int pulse_out(ApuChannel *c, int idx) {
 void apu_run(APU *a, uint64_t to) {
     while (a->cpu_cycle < to) {
         a->cpu_cycle++;
-        /* frame sequencer (~240 Hz) */
+        /* frame sequencer, in CPU cycles: quarter frames ~240 Hz, half frames ~120 Hz (4-step mode). The nesdev
+         * step times 3728.5 / 7456.5 / ... are APU cycles, i.e. half of these. */
         a->frame_cycle++;
         uint32_t fc = a->frame_cycle;
-        if (fc == 3729 || fc == 11186) quarter_frame(a);
-        else if (fc == 7457) { quarter_frame(a); half_frame(a); }
-        else if (!a->frame_mode && fc == 14915) { quarter_frame(a); half_frame(a); a->frame_cycle = 0; }
-        else if (a->frame_mode && fc == 18641) { quarter_frame(a); half_frame(a); a->frame_cycle = 0; }
+        if (fc == 7457 || fc == 22371) quarter_frame(a);
+        else if (fc == 14913) { quarter_frame(a); half_frame(a); }
+        else if (!a->frame_mode && fc == 29829) { quarter_frame(a); half_frame(a); }
+        else if (a->frame_mode && fc == 37281) { quarter_frame(a); half_frame(a); }
+        if (fc >= (a->frame_mode ? 37282u : 29830u)) a->frame_cycle = 0;
         /* triangle timer runs every CPU cycle */
         ApuChannel *t = &a->ch[2];
         if (t->timer) t->timer--; else {
@@ -130,7 +132,7 @@ void apu_run(APU *a, uint64_t to) {
             }
             ApuChannel *nz = &a->ch[3];
             if (nz->timer) nz->timer--; else {
-                nz->timer = nz->timer_period / 2;
+                nz->timer = nz->timer_period / 2 - 1;   /* table values are CPU cycles; this timer ticks every 2 */
                 uint16_t bit = (nz->lfsr ^ (nz->lfsr >> (nz->mode ? 6 : 1))) & 1;
                 nz->lfsr = (nz->lfsr >> 1) | (bit << 14);
             }

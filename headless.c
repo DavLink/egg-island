@@ -13,7 +13,7 @@
  *   -w PATH        write the audio to a WAV file
  *   -W M           widescreen with M-pixel margins (wide screenshots + self-check)
  *   -X PX          widescreen spawn distance                  -O LINES    overclock (extra CPU lines/frame)
- * Debugging variables: OBJ_LOG, RAM_WATCH=B2,610, OAM_DUMP=frame, WS_OLD, WS_COLSTATS, NMI_TRACE_ALL,
+ * Debugging variables: OBJ_LOG, RAM_WATCH=B2,610, OAM_DUMP=frame|list|from-to, WS_OLD, WS_COLSTATS, NMI_TRACE_ALL,
  * NMI_DUMP/NMI_DUMP_FILE, TRACE_ROUTINE=addr, FALLBACK_LOG=path (recompiled core). */
 #include "nes.h"
 #include "game_ram.h"
@@ -272,7 +272,10 @@ int main(int argc, char **argv) {
             printf("%ld %08X pc=%04X st=%02X/%02X area=%02X\n", fr, nes_ram_hash(n), n->pc,
                    n->ram[RAM_STATE], n->ram[RAM_SUBSTATE], n->ram[RAM_AREA]);
         if (getenv("RAM_WATCH")) watch_ram(n, fr);
-        if (getenv("OAM_DUMP") && fr == atol(getenv("OAM_DUMP"))) dump_oam(n);
+        if (getenv("OAM_DUMP") && wants_screenshot(getenv("OAM_DUMP"), fr)) {   /* a frame, list or range */
+            fprintf(stderr, "frame %ld\n", fr);
+            dump_oam(n);
+        }
         if (wants_screenshot(opt.shots, fr)) save_screenshots(n, &opt, fr);
     }
     if (wav) wav_end(wav, wav_samples);
