@@ -7,7 +7,7 @@ Egg Island is a PC port of the NES game *Adventure Island II*, built by **static
 ## Download and play
 
 1. Download `EggIsland-<version>-windows-x64.zip` from the Releases page and unzip it anywhere.
-2. Start `egg_island_sdl.exe` (gamepad, fullscreen, key remapping) or `egg_island.exe` (no extra files).
+2. Start `EggIsland.exe` (launcher, gamepad, fullscreen, key remapping) or `EggIsland-NoMenu.exe` (no menu, no extra files).
 3. The first time, pick your ROM. It is remembered in `egg_island.ini` next to the programs.
 
 The release contains no game code. The programs read the 6502 code from your ROM when they start and run it on the port's NES interpreter, the same interpreter the recompiled build is verified against, so gameplay is identical. It is built without any ROM present (`python -I build.py --release --version X.Y.Z`).
@@ -37,14 +37,14 @@ python -I build.py path/to/your_rom.nes --get-sdl --verify
 
 | Executable | What it is |
 |---|---|
-| `build/egg_island_sdl.exe` + `SDL2.dll` | Main front end: gamepad, key config, fullscreen |
-| `build/egg_island.exe` | Plain Win32 front end, no dependencies. Without a ROM argument it asks for the file. |
+| `build/EggIsland.exe` + `SDL2.dll` | Main front end: gamepad, key config, fullscreen |
+| `build/EggIsland-NoMenu.exe` | Plain Win32 front end, no dependencies. Without a ROM argument it asks for the file. |
 | `dist/EggIsland-X.Y.Z-windows-x64.zip` | With `--release`: the distributable interpreter build, made without a ROM |
 | `build/headless_recomp.exe` | Recompiled core without a window (testing) |
 | `build/headless.exe` | Reference interpreter (testing) |
 
 ```sh
-build/egg_island_sdl.exe path/to/your_rom.nes
+build/EggIsland.exe path/to/your_rom.nes
 ```
 
 ## Controls
@@ -61,10 +61,19 @@ build/egg_island_sdl.exe path/to/your_rom.nes
 | F8 | Widescreen |
 | F11 | Fullscreen (SDL build) |
 | F2 | Reset |
-| Esc | Quit |
+| Esc | Pause menu (SDL build); quits the Win32 build |
 
-- **Gamepad (SDL build):** D-pad or left stick; A/B = jump, X/Y = attack; Start; Back = Select.
-- **Remapping keys:** copy `egg_island.cfg.example` to `egg_island.cfg`.
+- **Gamepad (SDL build):** D-pad or left stick; A/B = jump, X/Y = attack; Start; Back = Select. Guide, or Back + Start, opens the pause menu.
+- **Remapping keys:** in the launcher's Controls tab (SDL build), or copy `egg_island.cfg.example` to `egg_island.cfg`.
+- **Launcher (SDL build):**
+  - **ROM:** pick it once, or drop it on the window.
+  - **Starting:** Play, or continue from the save state.
+  - **Settings:**
+    - **QOL:** widescreen, window size, pixel scaling, VSync, sound, volume, sprite flicker.
+    - **Gameplay:** optional game changes, none yet.
+    - **Controls.**
+  - **Pause menu:** Esc during play opens the same menu.
+  - **Saving:** settings apply immediately and are saved to `egg_island.cfg`.
 
 ## How it works
 

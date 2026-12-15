@@ -1,7 +1,7 @@
 /* Windows front end: window (GDI), keyboard, audio (waveOut), 60.0988 Hz pacing. No dependencies.
  *
- *   egg_island.exe [ROM]      without a ROM argument it uses the one from last time (egg_island.ini next to the
- *                             exe), else asks for it with a file dialog
+ *   EggIsland-NoMenu.exe [ROM]   no launcher (that's the SDL front end, EggIsland.exe). Without a ROM argument it
+ *                                uses the one from last time (egg_island.ini next to the exe), else asks for it
  *
  * Keys: W A S D (or arrows) = D-pad, K = A (jump), L = B (attack), Enter = Start, Right Shift / Backspace = Select,
  *       F2 = reset, F5 = save state, F9 = load state, F7 = toggle 8-sprite limit, F8 = widescreen, Esc = quit.

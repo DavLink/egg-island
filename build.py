@@ -4,8 +4,8 @@ Usage: python -I build.py ROM [--zig PATH] [--verify] [--get-sdl]
        python -I build.py --release [--version X.Y.Z] [--zig PATH]
 
 Normal build (needs your ROM): regenerates the recompiled C from it (gen/) and compiles
-  build/egg_island.exe       Windows front end (Win32 API only)
-  build/egg_island_sdl(.exe) portable SDL2 front end (gamepad, key config, fullscreen); on Windows the SDL2
+  build/EggIsland-NoMenu.exe  Windows front end (Win32 API only), no launcher
+  build/EggIsland(.exe)       portable SDL2 front end (gamepad, key config, fullscreen); on Windows the SDL2
                              MinGW dev package is used from third_party (--get-sdl downloads it from the
                              official libsdl-org GitHub release), elsewhere `sdl2-config` must be available
   build/headless.exe         reference interpreter core (no window)
@@ -44,7 +44,7 @@ def sdl_args(root):
     """compile and link arguments for the SDL2 MinGW package"""
     return (["-I" + os.path.join(root, "include", "SDL2"), "-Dmain=SDL_main"],
             [os.path.join(root, "lib", "libSDL2main.a"), os.path.join(root, "lib", "libSDL2.dll.a"),
-             "-lshell32", "-lcomdlg32", "-Wl,--subsystem,windows"])
+             "-lshell32", "-lcomdlg32", "-lgdi32", "-Wl,--subsystem,windows"])
 
 # ---- tools ---------------------------------------------------------------------------------------------
 def find_zig(arg):
@@ -111,18 +111,18 @@ def recompile(zig, rom):
     return banks
 
 def build_sdl(zig, objs):
-    srcs = ["play_sdl.c"] + CORE + objs
+    srcs = ["play_sdl.c", "menu.c"] + CORE + objs
     if os.name == "nt":
         root = sdl_root()
         if not root: return False
         cflags, libs = sdl_args(root)
-        run([zig, "cc", "-DRECOMP"] + CFLAGS + WIN_TARGET + cflags + srcs + libs + ["-o", "build/egg_island_sdl.exe"])
+        run([zig, "cc", "-DRECOMP"] + CFLAGS + WIN_TARGET + cflags + srcs + libs + ["-o", "build/EggIsland.exe"])
         shutil.copy(os.path.join(root, "bin", "SDL2.dll"), os.path.join(HERE, "build", "SDL2.dll"))
         return True
     cfg = shutil.which("sdl2-config")
     if not cfg: return False
     flags = subprocess.run([cfg, "--cflags", "--libs"], capture_output=True, text=True).stdout.split()
-    run([zig, "cc", "-DRECOMP"] + CFLAGS + srcs + flags + ["-o", "build/egg_island_sdl"])
+    run([zig, "cc", "-DRECOMP"] + CFLAGS + srcs + flags + ["-o", "build/EggIsland"])
     return True
 
 def build(zig, rom, args):
@@ -134,10 +134,10 @@ def build(zig, rom, args):
     built = ["build/headless" + EXE, "build/headless_recomp" + EXE]
     if os.name == "nt":
         run([zig, "cc", "-DRECOMP"] + CFLAGS + WIN_TARGET + ["play_win32.c"] + CORE + objs + WIN32_LIBS
-            + ["-o", "build/egg_island.exe"])
-        built.append("build/egg_island.exe")
+            + ["-o", "build/EggIsland-NoMenu.exe"])
+        built.append("build/EggIsland-NoMenu.exe")
     if "--get-sdl" in args and os.name == "nt": get_sdl()
-    if build_sdl(zig, objs): built.append("build/egg_island_sdl" + EXE)
+    if build_sdl(zig, objs): built.append("build/EggIsland" + EXE)
     else: built.append("(SDL front end skipped: no SDL2)")
     print("built " + ", ".join(built))
 
@@ -154,9 +154,10 @@ def release(zig, version):
     for src in CORE:                                  # guard: nothing generated from a ROM may be linked
         if "recomp" in src or src == "handwritten.c": sys.exit("release must not link %s" % src)
     flags = CFLAGS + WIN_TARGET + ["-s"]
-    run([zig, "cc"] + flags + ["play_win32.c"] + CORE + WIN32_LIBS + ["-o", os.path.join(out, "egg_island.exe")])
+    run([zig, "cc"] + flags + ["play_win32.c"] + CORE + WIN32_LIBS + ["-o", os.path.join(out, "EggIsland-NoMenu.exe")])
     cflags, libs = sdl_args(root)
-    run([zig, "cc"] + flags + cflags + ["play_sdl.c"] + CORE + libs + ["-o", os.path.join(out, "egg_island_sdl.exe")])
+    run([zig, "cc"] + flags + cflags + ["-DEGG_VERSION=\"%s\"" % version, "play_sdl.c", "menu.c"] + CORE + libs
+        + ["-o", os.path.join(out, "EggIsland.exe")])
     for junk in glob.glob(os.path.join(out, "*.pdb")) + glob.glob(os.path.join(out, "*.lib")): os.remove(junk)
 
     shutil.copy(os.path.join(root, "bin", "SDL2.dll"), out)

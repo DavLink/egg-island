@@ -1,0 +1,49 @@
+/* Launcher and pause menu of the SDL front end: an "Aero" glass UI drawn with SDL_Renderer.
+ * Immediate mode: menu_event() collects input, menu_draw() draws the whole menu and returns what was clicked. */
+#ifndef MENU_H
+#define MENU_H
+#include <SDL.h>
+
+typedef struct {
+    int widescreen;     /* 384x240 */
+    int scale;          /* window size: 2..4 x the picture */
+    int fullscreen;
+    int filter;         /* pixel scaling: 0 sharp (integer), 1 stretch, 2 smooth */
+    int vsync;
+    int sound;
+    int volume;         /* 0..100 */
+    int flicker;        /* 1 = original 8-sprites-per-line limit */
+} Settings;
+
+#define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */
+
+typedef enum {
+    MA_NONE,
+    MA_PLAY, MA_CONTINUE, MA_CHOOSE_ROM, MA_EXIT,                              /* launcher */
+    MA_RESUME, MA_SAVE_STATE, MA_LOAD_STATE, MA_RESET_GAME, MA_QUIT_TO_LAUNCHER, /* pause */
+    MA_SETTINGS,        /* a setting in *set changed: apply and save it */
+    MA_KEYS,            /* keymap changed: save it */
+    MA_RESET_KEYS, MA_RESET_SETTINGS
+} MenuAction;
+
+typedef struct {
+    int paused;                 /* 0: launcher before play, 1: pause overlay during play */
+    int rom_ok;
+    const char *rom_path;       /* "" if none */
+    const char *rom_error;      /* why the last file was refused, or NULL */
+    int has_state;
+    const char *state_time;     /* when the save state was written, e.g. "14 Dec, 21:40" */
+    int gamepad;                /* a controller is connected */
+    const char *version;
+    Settings *set;
+    SDL_Keycode *keymap;        /* MENU_BTN_COUNT entries */
+} MenuModel;
+
+int  menu_init(SDL_Renderer *ren);  /* 0 if menus can't be drawn on this platform (no text renderer) */
+void menu_open(int paused);         /* the menu appears: reset focus */
+MenuAction menu_event(MenuModel *m, const SDL_Event *e);
+/* Draws the menu over the whole output. frame/src/dst: the frozen game picture behind the pause menu (or NULL). */
+MenuAction menu_draw(MenuModel *m, SDL_Renderer *ren, SDL_Texture *frame, const SDL_Rect *src, const SDL_Rect *dst);
+void menu_quit(void);
+
+#endif

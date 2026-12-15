@@ -1,27 +1,47 @@
-/* Portable front end (SDL2): window, keyboard + gamepad, remappable keys, audio, save states.
+/* Portable front end (SDL2): launcher and pause menu, keyboard + gamepad, remappable keys, audio, save states.
  *
- *   egg_island_sdl [ROM] [--config FILE]     default config: egg_island.cfg
+ *   EggIsland [ROM] [--config FILE]
  *
- * Without a ROM argument it uses the one from last time (egg_island.ini next to the program), else asks for it.
- * Default keys: W A S D (or arrows) = D-pad, K = A (jump), L = B (attack), Enter = Start, Right Shift = Select,
- *   F5 save state, F9 load state, F7 toggle the 8-sprite limit, F8 widescreen, F11 fullscreen, F2 reset, Esc quit.
- * Gamepad: D-pad / left stick, A or B face buttons, Start, Back = Select.
- * Config file lines:  up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift
- *   (names as SDL_GetKeyFromName understands them, e.g. "Space", "Left Ctrl", "K").
+ * It opens on the launcher (menu.c): pick the ROM once (file dialog or drag and drop; remembered in
+ * egg_island.ini next to the program), change settings, Play / Continue from the save state. Esc during play
+ * pauses and opens the same menu over the frozen picture (gamepad: Guide, or Back + Start).
+ * Settings and key bindings live in egg_island.cfg (the one in the current folder if there is one, else next to
+ * the program, or --config FILE); the launcher rewrites it when something changes. Lines:
+ *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
+ *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  flicker=1
+ * Hotkeys while playing: F5 save state, F9 load state, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
+ *   F2 reset, Esc pause menu. Arrows are always a second D-pad.
+ * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
+ * Where the menu can't be drawn (no text renderer outside Windows) it starts the game directly and Esc quits.
  * Built with -DRECOMP it runs the recompiled core, otherwise the interpreter (release build). */
 #include <SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include "nes.h"
+#include "menu.h"
 
-#define SCALE         3
+#ifndef EGG_VERSION
+#define EGG_VERSION "dev"
+#endif
 #define SAMPLE_RATE   44100
 #define FRAME_TIME    (1.0 / 60.0988)         /* NTSC frame rate */
 #define STICK_DEAD    16000                   /* left stick threshold for the D-pad */
 
 static NES nes;
 static uint32_t wide_buf[WS_WIDTH * 240], ws_line_buf[WS_WIDTH * 240];
-static int widescreen, fullscreen;
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static SDL_AudioDeviceID dev;
+static int audio_started;
+
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 1 };
+static Settings set, applied;                 /* wanted, and what the window/NES currently have */
+static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
+static int rom_ok, has_state;
 
 #ifdef RECOMP
 void recomp_exec(NES *n, uint64_t until);
@@ -40,26 +60,9 @@ static void run_recomp(NES *n, uint64_t until) {
 /* NES pad bits as read by the game ($4016 order: A B Select Start Up Down Left Right) */
 enum { BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_COUNT };
 static const char *btn_names[BTN_COUNT] = { "a", "b", "select", "start", "up", "down", "left", "right" };
-static SDL_Keycode keymap[BTN_COUNT] = { SDLK_k, SDLK_l, SDLK_RSHIFT, SDLK_RETURN, SDLK_w, SDLK_s, SDLK_a, SDLK_d };
-
-static void load_config(const char *path) {
-    FILE *f = fopen(path, "r");
-    if (!f) return;
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-        char *eq = strchr(line, '='), *nl = strpbrk(line, "\r\n");
-        if (nl) *nl = 0;
-        if (!eq || line[0] == '#') continue;
-        *eq = 0;
-        for (int i = 0; i < BTN_COUNT; i++)
-            if (!SDL_strcasecmp(line, btn_names[i])) {
-                SDL_Keycode k = SDL_GetKeyFromName(eq + 1);
-                if (k != SDLK_UNKNOWN) keymap[i] = k;
-                else fprintf(stderr, "config: unknown key name '%s'\n", eq + 1);
-            }
-    }
-    fclose(f);
-}
+static const SDL_Keycode default_keymap[BTN_COUNT] = { SDLK_k, SDLK_l, SDLK_RSHIFT, SDLK_RETURN,
+                                                       SDLK_w, SDLK_s, SDLK_a, SDLK_d };
+static SDL_Keycode keymap[BTN_COUNT];
 
 static uint8_t read_gamepad(SDL_GameController *gc) {
     static const struct { SDL_GameControllerButton button; int bit; } map[] = {
@@ -97,7 +100,136 @@ static uint8_t read_pad(SDL_GameController *gc) {
     return b;
 }
 
-/* ---- choosing the ROM --------------------------------------------------------------------------------- */
+/* ---- settings file ------------------------------------------------------------------------------------ */
+
+static const char *filter_names[3] = { "sharp", "stretch", "smooth" };
+
+static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void parse_setting(const char *k, const char *v) {
+    int n = atoi(v);
+    for (int i = 0; i < BTN_COUNT; i++)
+        if (!SDL_strcasecmp(k, btn_names[i])) {
+            SDL_Keycode key = SDL_GetKeyFromName(v);
+            if (key != SDLK_UNKNOWN) keymap[i] = key;
+            else fprintf(stderr, "config: unknown key name '%s'\n", v);
+            return;
+        }
+    if (!SDL_strcasecmp(k, "widescreen")) set.widescreen = n != 0;
+    else if (!SDL_strcasecmp(k, "scale")) set.scale = clamp(n, 2, 4);
+    else if (!SDL_strcasecmp(k, "fullscreen")) set.fullscreen = n != 0;
+    else if (!SDL_strcasecmp(k, "vsync")) set.vsync = n != 0;
+    else if (!SDL_strcasecmp(k, "sound")) set.sound = n != 0;
+    else if (!SDL_strcasecmp(k, "volume")) set.volume = clamp(n, 0, 100);
+    else if (!SDL_strcasecmp(k, "flicker")) set.flicker = n != 0;
+    else if (!SDL_strcasecmp(k, "filter")) {
+        for (int i = 0; i < 3; i++) if (!SDL_strcasecmp(v, filter_names[i])) set.filter = i;
+    } else fprintf(stderr, "config: unknown setting '%s'\n", k);
+}
+
+static void load_config(void) {
+    FILE *f = fopen(cfg_path, "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '='), *nl = strpbrk(line, "\r\n");
+        if (nl) *nl = 0;
+        if (!eq || line[0] == '#') continue;
+        *eq = 0;
+        parse_setting(line, eq + 1);
+    }
+    fclose(f);
+}
+
+static void save_config(void) {
+    FILE *f = fopen(cfg_path, "w");
+    if (!f) return;
+    fprintf(f, "# Egg Island settings, rewritten by the launcher. Key names as SDL understands them "
+               "(W, Return, Right Shift, Space, Left Ctrl, ...).\n");
+    for (int i = 0; i < BTN_COUNT; i++) fprintf(f, "%s=%s\n", btn_names[i], SDL_GetKeyName(keymap[i]));
+    fprintf(f, "widescreen=%d\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nflicker=%d\n",
+            set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
+            set.flicker);
+    fclose(f);
+}
+
+/* ---- window and settings ------------------------------------------------------------------------------ */
+
+static int picture_width(void) { return set.widescreen ? WS_WIDTH : 256; }
+
+static void set_title(void) {
+    SDL_SetWindowTitle(win, set.widescreen ? "Egg Island - widescreen (not the original game: enemies spawn further out)"
+                                           : "Egg Island - original 4:3");
+}
+
+/* Window size for the scale setting. The window is DPI-aware (it draws at the display's real resolution), so on
+ * a 125% or 150% display "3x" becomes the nearest whole multiple of 3 x that factor (4x, 5x): about the same size
+ * on screen as before, still sharp. Window sizes are in points, the picture in pixels. */
+static void size_window(void) {
+    int ow, oh, ww, wh;
+    SDL_GetRendererOutputSize(ren, &ow, &oh);
+    SDL_GetWindowSize(win, &ww, &wh);
+    double r = ww > 0 ? (double)ow / ww : 1.0;
+    int k = (int)(set.scale * r + 0.5);
+    if (k < 1) k = 1;
+    SDL_SetWindowSize(win, (int)(picture_width() * k / r + 0.5), (int)(240 * k / r + 0.5));
+}
+
+/* brings the window, renderer and NES options in line with set */
+static void apply_settings(void) {
+    Settings o = applied;
+    if (set.widescreen != o.widescreen) { ws_enable(&nes, ws_line_buf, set.widescreen); set_title(); }
+    if (!set.widescreen) nes.opt_no_sprite_limit = !set.flicker;   /* in widescreen ws_enable owns it */
+    if (set.fullscreen != o.fullscreen) SDL_SetWindowFullscreen(win, set.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    if (!set.fullscreen && (set.scale != o.scale || set.widescreen != o.widescreen || set.fullscreen != o.fullscreen))
+        size_window();
+    if (set.filter != o.filter) SDL_SetTextureScaleMode(tex, set.filter == 2 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    if (set.vsync != o.vsync) SDL_RenderSetVSync(ren, set.vsync);
+    applied = set;
+}
+
+static void settings_changed(void) { apply_settings(); save_config(); }
+
+/* ---- the ROM and the save state ----------------------------------------------------------------------- */
+
+static void refresh_state_info(void) {
+    struct stat st;
+    has_state = rom_ok && !stat(state_path, &st);
+    if (has_state) strftime(state_time, sizeof state_time, "%d %b, %H:%M", localtime(&st.st_mtime));
+}
+
+static int try_rom(const char *path) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s", path);
+    free(nes.prg); free(nes.chr);
+    nes.prg = nes.chr = NULL;
+    rom_ok = 0;
+    if (nes_load(&nes, p)) {
+        snprintf(rom_err, sizeof rom_err, "Not an MMC3 NES ROM");
+        return 0;
+    }
+    if (!nes_is_expected_game(&nes)) {
+        snprintf(rom_err, sizeof rom_err, "That ROM is not Adventure Island II (NES)");
+        return 0;
+    }
+    snprintf(rom, sizeof rom, "%s", p);
+    snprintf(state_path, sizeof state_path, "%s.state", rom);
+    rom_err[0] = 0;
+    rom_ok = 1;
+    rom_path_remember(ini_path, rom);
+    refresh_state_info();
+    return 1;
+}
+
+/* a file picked in the launcher: if it's wrong, keep the previous ROM but show why the file was refused */
+static void choose_rom(const char *path) {
+    char prev[1024], err[200];
+    snprintf(prev, sizeof prev, "%s", rom_ok ? rom : "");
+    if (try_rom(path) || !prev[0]) return;
+    snprintf(err, sizeof err, "%s", rom_err);
+    try_rom(prev);
+    snprintf(rom_err, sizeof rom_err, "%s", err);
+}
 
 #ifdef _WIN32
 #include <windows.h>
@@ -118,126 +250,219 @@ static int pick_rom(char *path, int size) { (void)path; (void)size; return 0; }
 
 static void message(Uint32 flags, const char *text) { SDL_ShowSimpleMessageBox(flags, "Egg Island", text, NULL); }
 
-/* Loads the ROM given (or remembered, or picked) into nes; asks again until it is the right game. */
-static int load_rom(char *rom, int size, const char *ini) {
-    if (!rom[0]) rom_path_recall(ini, rom, size);
+/* Without the menu: load the ROM given (or remembered, or picked); ask again until it is the right game. */
+static int load_rom_with_dialogs(void) {
+    if (!rom[0]) rom_path_recall(ini_path, rom, sizeof rom);
     for (;;) {
         FILE *t = rom[0] ? fopen(rom, "rb") : NULL;
         if (t) fclose(t);
-        else if (!pick_rom(rom, size)) {
+        else if (!pick_rom(rom, sizeof rom)) {
             message(SDL_MESSAGEBOX_ERROR, "No ROM selected. Drag your Adventure Island II (NES) ROM onto "
-                                          "egg_island_sdl, or pass its path as an argument.");
+                                          "EggIsland, or pass its path as an argument.");
             return 0;
         }
-        if (nes_load(&nes, rom)) {
-            message(SDL_MESSAGEBOX_ERROR, "Could not load that file as an MMC3 NES ROM.");
-            rom[0] = 0; continue;
-        }
-        if (!nes_is_expected_game(&nes)) {
-            message(SDL_MESSAGEBOX_WARNING, "That ROM is not Adventure Island II (NES). "
-                                            "Please pick your Adventure Island II ROM.");
-            rom[0] = 0; continue;
-        }
-        rom_path_remember(ini, rom);
-        return 1;
+        if (try_rom(rom)) return 1;
+        message(SDL_MESSAGEBOX_WARNING, "That file is not an Adventure Island II (NES) ROM. Please pick your ROM.");
+        rom[0] = 0;
     }
-}
-
-/* ---- keys --------------------------------------------------------------------------------------------- */
-
-static void toggle_widescreen(SDL_Window *win, SDL_Renderer *ren) {
-    widescreen ^= 1;
-    ws_enable(&nes, ws_line_buf, widescreen);
-    int w = widescreen ? WS_WIDTH : 256;
-    SDL_RenderSetLogicalSize(ren, w, 240);
-    if (!fullscreen) SDL_SetWindowSize(win, w * SCALE, 240 * SCALE);
-    SDL_SetWindowTitle(win, widescreen ? "Egg Island - widescreen (not the original game: enemies spawn further out)"
-                                       : "Egg Island - original 4:3");
-}
-
-/* returns 0 to quit */
-static int handle_key(SDL_Keycode key, SDL_Window *win, SDL_Renderer *ren, const char *state_path) {
-    switch (key) {
-    case SDLK_ESCAPE: return 0;
-    case SDLK_F2: nes_reset(&nes); break;
-    case SDLK_F5:
-        SDL_SetWindowTitle(win, nes_save_state(&nes, state_path) ? "Egg Island - save failed"
-                                                                  : "Egg Island - state saved (F9 loads)");
-        break;
-    case SDLK_F9:
-        SDL_SetWindowTitle(win, nes_load_state(&nes, state_path) ? "Egg Island - no saved state"
-                                                                  : "Egg Island - state loaded");
-        break;
-    case SDLK_F7:
-        nes.opt_no_sprite_limit ^= 1;
-        SDL_SetWindowTitle(win, nes.opt_no_sprite_limit ? "Egg Island - sprite limit off"
-                                                         : "Egg Island - sprite limit on (original)");
-        break;
-    case SDLK_F8: toggle_widescreen(win, ren); break;
-    case SDLK_F11:
-        fullscreen ^= 1;
-        SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-        break;
-    }
-    return 1;
 }
 
 /* ---- output ------------------------------------------------------------------------------------------- */
 
-static void present(SDL_Renderer *ren, SDL_Texture *tex) {
+static int frame_w = 256;                     /* width of the picture last uploaded to tex */
+
+static SDL_Rect picture_rect(int w) {
+    int W, H;
+    SDL_GetRendererOutputSize(ren, &W, &H);
+    SDL_Rect d;
+    /* a pixel or two short of a whole multiple (points rounded to pixels) still counts: the edge is cropped */
+    int k = (W + 2) / w < (H + 2) / 240 ? (W + 2) / w : (H + 2) / 240;
+    if (set.filter == 0 && k >= 1) { d.w = w * k; d.h = 240 * k; }    /* sharp: whole multiples only */
+    else {
+        double s = (double)W / w < (double)H / 240 ? (double)W / w : (double)H / 240;
+        d.w = (int)(w * s); d.h = (int)(240 * s);
+    }
+    d.x = (W - d.w) / 2; d.y = (H - d.h) / 2;
+    return d;
+}
+
+static void upload_frame(void) {
     SDL_Rect src = { 0, 0, 256, 240 };
-    if (widescreen) {
+    if (set.widescreen) {
         memcpy(wide_buf, ws_line_buf, sizeof wide_buf);  /* margins and margin sprites are drawn during the frame */
         src.w = WS_WIDTH;
         SDL_UpdateTexture(tex, &src, wide_buf, src.w * 4);
     } else SDL_UpdateTexture(tex, &src, nes.framebuffer, 256 * 4);
+    frame_w = src.w;
+}
+
+static void present_game(void) {
+    SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    SDL_RenderCopy(ren, tex, &src, NULL);
+    SDL_RenderCopy(ren, tex, &src, &dst);
     SDL_RenderPresent(ren);
 }
 
-static void queue_audio(SDL_AudioDeviceID dev, int *started) {
+static void queue_audio(void) {
     if (!dev) return;
-    if (SDL_GetQueuedAudioSize(dev) < SAMPLE_RATE / 4 * 2)          /* keep < 250 ms queued */
-        SDL_QueueAudio(dev, nes.apu.buf, nes.apu.buf_len * 2);
+    if (!set.sound) { SDL_ClearQueuedAudio(dev); return; }
+    if (SDL_GetQueuedAudioSize(dev) < SAMPLE_RATE / 4 * 2) {         /* keep < 250 ms queued */
+        static int16_t scaled[sizeof nes.apu.buf / sizeof nes.apu.buf[0]];
+        for (int i = 0; i < nes.apu.buf_len; i++) scaled[i] = (int16_t)(nes.apu.buf[i] * set.volume / 100);
+        SDL_QueueAudio(dev, scaled, nes.apu.buf_len * 2);
+    }
     /* playback starts once ~3 frames are queued: no underrun crackle at start */
-    if (!*started && SDL_GetQueuedAudioSize(dev) >= 3 * 735 * 2) { SDL_PauseAudioDevice(dev, 0); *started = 1; }
+    if (!audio_started && SDL_GetQueuedAudioSize(dev) >= 3 * 735 * 2) { SDL_PauseAudioDevice(dev, 0); audio_started = 1; }
+}
+
+static void audio_stop(void) {
+    if (dev) { SDL_PauseAudioDevice(dev, 1); SDL_ClearQueuedAudio(dev); }
+    audio_started = 0;
+}
+
+/* ---- modes -------------------------------------------------------------------------------------------- */
+
+enum { M_LAUNCHER, M_PLAY, M_PAUSE };
+static int mode, use_menu;
+
+static void start_game(int from_state) {
+    audio_stop();
+    nes_reset(&nes);
+    if (from_state && nes_load_state(&nes, state_path)) SDL_SetWindowTitle(win, "Egg Island - no saved state");
+    mode = M_PLAY;
+}
+static void pause_game(void) {
+    if (dev) SDL_PauseAudioDevice(dev, 1);
+    refresh_state_info();
+    menu_open(1);
+    mode = M_PAUSE;
+}
+static void resume_game(void) {
+    if (dev && audio_started) SDL_PauseAudioDevice(dev, 0);
+    mode = M_PLAY;
+}
+
+static void save_state(void) {
+    SDL_SetWindowTitle(win, nes_save_state(&nes, state_path) ? "Egg Island - save failed"
+                                                              : "Egg Island - state saved (F9 loads)");
+    refresh_state_info();
+}
+static int load_state(void) {
+    int bad = nes_load_state(&nes, state_path);
+    SDL_SetWindowTitle(win, bad ? "Egg Island - no saved state" : "Egg Island - state loaded");
+    return !bad;
+}
+
+/* returns 0 to quit */
+static int do_action(MenuAction a) {
+    char p[1024];
+    switch (a) {
+    case MA_NONE: break;
+    case MA_PLAY: if (rom_ok) start_game(0); break;
+    case MA_CONTINUE: if (rom_ok) start_game(1); break;
+    case MA_CHOOSE_ROM: if (pick_rom(p, sizeof p)) choose_rom(p); break;
+    case MA_EXIT: return 0;
+    case MA_RESUME: resume_game(); break;
+    case MA_SAVE_STATE: save_state(); break;
+    case MA_LOAD_STATE: if (load_state()) { audio_stop(); resume_game(); } break;
+    case MA_RESET_GAME: start_game(0); break;
+    case MA_QUIT_TO_LAUNCHER: audio_stop(); menu_open(0); mode = M_LAUNCHER; break;
+    case MA_SETTINGS: settings_changed(); break;
+    case MA_KEYS: save_config(); break;
+    case MA_RESET_KEYS: memcpy(keymap, default_keymap, sizeof keymap); save_config(); break;
+    case MA_RESET_SETTINGS: set = default_settings; settings_changed(); break;
+    }
+    return 1;
+}
+
+/* hotkeys while playing; returns 0 to quit */
+static int handle_key(SDL_Keycode key) {
+    switch (key) {
+    case SDLK_ESCAPE:
+        if (!use_menu) return 0;
+        pause_game();
+        break;
+    case SDLK_F2: nes_reset(&nes); break;
+    case SDLK_F5: save_state(); break;
+    case SDLK_F9: load_state(); break;
+    case SDLK_F7:
+        if (set.widescreen) { SDL_SetWindowTitle(win, "Egg Island - sprite limit is always off in widescreen"); break; }
+        set.flicker ^= 1;
+        settings_changed();
+        SDL_SetWindowTitle(win, set.flicker ? "Egg Island - sprite limit on (original)" : "Egg Island - sprite limit off");
+        break;
+    case SDLK_F8: set.widescreen ^= 1; settings_changed(); break;
+    case SDLK_F11: set.fullscreen ^= 1; settings_changed(); break;
+    }
+    return 1;
 }
 
 int main(int argc, char **argv) {
-    static char rom[1024], ini[1100];
-    const char *cfg = "egg_island.cfg";
+    const char *cfg_arg = NULL;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--config") && i + 1 < argc) cfg = argv[++i];
+        if (!strcmp(argv[i], "--config") && i + 1 < argc) cfg_arg = argv[++i];
         else snprintf(rom, sizeof rom, "%s", argv[i]);
     }
+    /* draw at the display's real resolution: otherwise Windows stretches the window on scaled displays and the
+     * menu text gets blurry */
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
     char *base = SDL_GetBasePath();
-    snprintf(ini, sizeof ini, "%segg_island.ini", base ? base : "");
+    snprintf(ini_path, sizeof ini_path, "%segg_island.ini", base ? base : "");
+    if (cfg_arg) snprintf(cfg_path, sizeof cfg_path, "%s", cfg_arg);
+    else {
+        FILE *t = fopen("egg_island.cfg", "r");
+        if (t) { fclose(t); snprintf(cfg_path, sizeof cfg_path, "egg_island.cfg"); }
+        else snprintf(cfg_path, sizeof cfg_path, "%segg_island.cfg", base ? base : "");
+    }
     SDL_free(base);
-    if (!load_rom(rom, sizeof rom, ini)) return 1;
-    load_config(cfg);
+    set = default_settings;
+    memcpy(keymap, default_keymap, sizeof keymap);
+    load_config();
 #ifdef RECOMP
     cpu_run_until = run_recomp;
 #endif
-    nes_reset(&nes);
-    char state_path[1100];
-    snprintf(state_path, sizeof state_path, "%s.state", rom);
 
-    SDL_Window *win = SDL_CreateWindow("Egg Island", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       256 * SCALE, 240 * SCALE, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
+    win = SDL_CreateWindow("Egg Island", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                           picture_width() * set.scale, 240 * set.scale,
+                           SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
+                           | (set.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+    SDL_SetWindowMinimumSize(win, 512, 400);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | (set.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
     if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    SDL_RenderSetLogicalSize(ren, 256, 240);
-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, WS_WIDTH, 240);
+    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, WS_WIDTH, 240);
+    SDL_SetTextureScaleMode(tex, set.filter == 2 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    if (!set.fullscreen) { size_window(); SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED); }
+
+    /* NES options: the sprite limit first, so ws_enable remembers it for when widescreen goes off */
+    nes.opt_no_sprite_limit = !set.flicker;
+    if (set.widescreen) ws_enable(&nes, ws_line_buf, 1);
+    applied = set;
+    set_title();
+
+    use_menu = menu_init(ren);
+    if (use_menu) {
+        if (rom[0] || rom_path_recall(ini_path, rom, sizeof rom)) {
+            char p[1024];
+            snprintf(p, sizeof p, "%s", rom);
+            rom[0] = 0;
+            if (!try_rom(p)) snprintf(rom_err, sizeof rom_err, "The ROM used last time is missing or changed");
+        }
+        menu_open(0);
+        mode = M_LAUNCHER;
+    } else {
+        if (!load_rom_with_dialogs()) return 1;
+        start_game(0);
+    }
 
     SDL_AudioSpec want = {0}, have;
     want.freq = SAMPLE_RATE; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 1024;
-    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    int audio_started = 0;
+    dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
 
     SDL_GameController *gc = NULL;
     for (int i = 0; i < SDL_NumJoysticks(); i++)
@@ -247,17 +472,49 @@ int main(int argc, char **argv) {
     double next = 0.0;
     int running = 1;
     while (running) {
+        MenuModel mm = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
+                         gc != NULL, EGG_VERSION, &set, keymap };
         SDL_Event e;
-        while (SDL_PollEvent(&e)) {
+        while (running && SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_CONTROLLERDEVICEADDED && !gc) gc = SDL_GameControllerOpen(e.cdevice.which);
-            else if (e.type == SDL_KEYDOWN && !e.key.repeat && !handle_key(e.key.keysym.sym, win, ren, state_path))
-                running = 0;
+            else if (e.type == SDL_CONTROLLERDEVICEREMOVED && gc
+                     && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc))) {
+                SDL_GameControllerClose(gc); gc = NULL;
+            } else if (e.type == SDL_DROPFILE) {
+                if (mode == M_LAUNCHER) choose_rom(e.drop.file);
+                SDL_free(e.drop.file);
+            } else if (mode == M_PLAY) {
+                if (e.type == SDL_KEYDOWN && !e.key.repeat) running = handle_key(e.key.keysym.sym);
+                else if (e.type == SDL_CONTROLLERBUTTONDOWN && use_menu && gc) {
+                    int b = e.cbutton.button;
+                    if (b == SDL_CONTROLLER_BUTTON_GUIDE
+                        || (b == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK))
+                        || (b == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START)))
+                        pause_game();
+                }
+            } else {
+                mm.paused = mode == M_PAUSE;
+                running = do_action(menu_event(&mm, &e));
+            }
         }
-        nes.pad[0] = read_pad(gc);
-        nes_run_frame(&nes);
-        queue_audio(dev, &audio_started);
-        present(ren, tex);
+        if (!running) break;
+
+        if (mode == M_PLAY) {
+            nes.pad[0] = read_pad(gc);
+            nes_run_frame(&nes);
+            queue_audio();
+            upload_frame();
+            present_game();
+        } else {
+            MenuModel m2 = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
+                             gc != NULL, EGG_VERSION, &set, keymap };
+            SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
+            MenuAction a = menu_draw(&m2, ren, mode == M_PAUSE ? tex : NULL, &src, &dst);
+            SDL_RenderPresent(ren);
+            running = do_action(a);
+        }
+
         next += FRAME_TIME;                              /* pace to 60.0988 Hz */
         for (;;) {
             double t = (double)(SDL_GetPerformanceCounter() - t0) / freq;
@@ -265,6 +522,7 @@ int main(int argc, char **argv) {
             if (next - t > 0.002) SDL_Delay(1);
         }
     }
+    menu_quit();
     if (gc) SDL_GameControllerClose(gc);
     if (dev) SDL_CloseAudioDevice(dev);
     SDL_Quit();

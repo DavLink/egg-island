@@ -11,11 +11,13 @@ when they start and run the game's code from it.
 HOW TO PLAY
 -----------
 1. Unzip this folder anywhere.
-2. Start egg_island_sdl.exe (recommended: gamepad, fullscreen, key remapping)
-   or egg_island.exe (simpler, needs no extra files).
-3. The first time, pick your ROM file in the dialog that opens.
+2. Start EggIsland.exe. It opens on a launcher with the settings
+   (widescreen, window size, sound, key remapping, ...).
+   EggIsland-NoMenu.exe is a single-file version with no menu and no
+   gamepad support; it needs no other files.
+3. The first time, choose your ROM file (or drop it on the window).
    Egg Island remembers it in egg_island.ini, next to the programs.
-   You can also drag the ROM onto either program.
+4. Press Play. Esc pauses the game and opens the menu again.
 
 
 CONTROLS
@@ -28,14 +30,15 @@ CONTROLS
   F5 / F9            Save / load state (saved next to your ROM)
   F8                 Widescreen on/off (384x240)
   F7                 Sprite flicker on/off (the original 8-per-line limit)
-  F11                Fullscreen (egg_island_sdl.exe)
+  F11                Fullscreen (EggIsland.exe)
   F2                 Reset
-  Esc                Quit
+  Esc                Pause menu (EggIsland-NoMenu.exe: quit)
 
-Gamepad (egg_island_sdl.exe): D-pad or left stick, A/B = jump, X/Y = attack,
-Start, Back = Select.
+Gamepad (EggIsland.exe): D-pad or left stick, A/B = jump, X/Y = attack,
+Start, Back = Select. Guide, or Back + Start, opens the pause menu.
 
-To change the keys, copy egg_island.cfg.example to egg_island.cfg and edit it.
+To change the keys, use the Controls tab in the launcher. Settings are saved
+in egg_island.cfg.
 
 
 WIDESCREEN

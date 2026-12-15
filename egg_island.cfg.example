@@ -1,4 +1,5 @@
-# Key bindings for the SDL front end. Copy to egg_island.cfg next to the executable (or pass --config FILE).
+# Settings and key bindings for the SDL front end. The launcher writes this file itself when you change something;
+# you can also copy this one to egg_island.cfg (in the current folder, or next to the executable, or pass --config FILE).
 # Key names as SDL understands them: Up, Down, Left, Right, Return, Space, Right Shift, Left Ctrl, A..Z, ...
 # (the arrow keys always work as a second D-pad)
 up=W
@@ -9,3 +10,12 @@ a=K
 b=L
 start=Return
 select=Right Shift
+# 1 = on, 0 = off
+widescreen=0
+scale=3
+fullscreen=0
+filter=sharp
+vsync=1
+sound=1
+volume=100
+flicker=1
