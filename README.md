@@ -1,3 +1,5 @@
+<p align="center"><img src="egg.svg" width="128" alt="Egg Island"></p>
+
 # Egg Island
 
 **A PC port of the NES game *Adventure Island II*.** It plays exactly like the original and adds widescreen, a launcher with settings, save states, gamepad support and optional gameplay changes.
