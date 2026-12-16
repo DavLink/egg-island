@@ -29,7 +29,7 @@ CONTROLS
   Right Shift        Select
   F5 / F9            Save / load state (saved next to your ROM)
   F8                 Widescreen on/off (384x240)
-  F7                 Sprite flicker on/off (the original 8-per-line limit)
+  F7                 Sprite flicker on/off (the original 8-per-line limit; off by default)
   F11                Fullscreen (EggIsland.exe)
   F2                 Reset
   Esc                Pause menu (EggIsland-NoMenu.exe: quit)
@@ -39,6 +39,33 @@ Start, Back = Select. Guide, or Back + Start, opens the pause menu.
 
 To change the keys, use the Controls tab in the launcher. Settings are saved
 in egg_island.cfg.
+
+
+GAMEPLAY OPTIONS
+----------------
+The launcher's Gameplay tab has optional changes to the game. They are all
+off by default, so the game plays as the original:
+  Infinite energy    the time bars don't drain (hits still cost energy)
+  Infinite lives     you never lose a life
+  Large inventory    up to 99 of each item instead of 9
+  Start with 9       9 of each item on a new game and after a game over
+
+The Experimental tab has "Visit every stage": when the island map heads for
+the boss while other stages are left, the boss runs to another stage. You
+fight it on the last stage of each island, so one run plays all 80 stages.
+Keys that would warp you to another island give a 1-up instead.
+
+It also has "Skip the egg room": after a stage you go straight to the island
+map, taking the egg you chose (1-8, or random). The eggs are shuffled each
+time, so you get that position's points or 1-up, and the egg still decides
+which way the map goes next.
+
+
+TROUBLESHOOTING
+---------------
+Start EggIsland.exe with --debug (for example from a shortcut) to write
+egg_debug.log next to it. F12 then saves the last frames as images in
+egg_debug_frames. Send both when reporting a graphics or speed problem.
 
 
 WIDESCREEN

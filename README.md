@@ -18,7 +18,7 @@ The release contains no game code. The programs read the 6502 code from your ROM
 - **Accurate audio:** NES-style mixing with the console's output filters.
 - **Save states:** F5 saves, F9 loads.
 - **Optional widescreen (F8, 384×240):** the sides are drawn from the level data. Objects spawn early enough to slide in from the sides, the edges of the original picture are cleaned up, and extra CPU time keeps the busier screens from slowing down. With widescreen off the game runs exactly as on the console.
-- **Option to remove the 8-sprites-per-line flicker:** F7.
+- **No sprite flicker by default:** the original 8-sprites-per-line limit is off; F7 or the General tab turns it on.
 - **Gamepad support and key remapping:** SDL build.
 
 ## Build from source
@@ -69,11 +69,13 @@ build/EggIsland.exe path/to/your_rom.nes
   - **ROM:** pick it once, or drop it on the window.
   - **Starting:** Play, or continue from the save state.
   - **Settings:**
-    - **QOL:** widescreen, window size, pixel scaling, VSync, sound, volume, sprite flicker.
-    - **Gameplay:** optional game changes, none yet.
+    - **General:** widescreen, window size, pixel scaling, VSync, sound, volume, sprite flicker.
+    - **Gameplay:** optional game changes, off by default: infinite energy, infinite lives, large inventory (up to 99 of each), start with 9 of each item.
+    - **Experimental:** visit every stage (the boss runs from you on the island map until its stage is the last one left; warp keys that would skip an island give a 1-up instead) and skip the egg room (pick egg 1-8 or random in the launcher; you go straight to the map).
     - **Controls.**
   - **Pause menu:** Esc during play opens the same menu.
   - **Saving:** settings apply immediately and are saved to `egg_island.cfg`.
+- **Troubleshooting:** start `EggIsland.exe --debug` to write `egg_debug.log` next to it (display, timing and frame info); F12 then saves the last frames as images in `egg_debug_frames`. Attach them when reporting a graphics or speed problem.
 
 ## How it works
 

@@ -79,3 +79,151 @@ uint16_t ws_RevealCheck(NES *n) {
     if (n->ram[OBJ_Y_HI + s] & 0x80) return 0;
     return obj_x(n->ram, s) >= 256 + ws_spawn_extra ? 0xB6B4 : 0xB6BE;
 }
+
+/* ---- gameplay options (launcher Gameplay tab) ------------------------------------------------------------
+ * Not widescreen: each is its own choice, off by default, and when off every function below leaves the game's
+ * own code to run. Applied by address (optjump/optimm in ws_patches.txt), in the interpreter and the
+ * recompiled code alike. */
+int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items;
+
+/* bank E $D034 DEC $07D3: energy drops by one bar every 180 frames. Infinite energy skips it (damage still
+ * costs energy) and continues at $D037. */
+uint16_t opt_EnergyDrain(NES *n) { (void)n; return opt_inf_energy ? 0xD037 : 0; }
+
+/* bank A $BCF1 DEC $07D2: a life is lost after a death. Infinite lives skips it, continues at $BCF4. */
+uint16_t opt_LifeLost(NES *n) { (void)n; return opt_inf_lives ? 0xBCF4 : 0; }
+
+/* bank A $B8D3: the item list queues the count as a 1-tile PPU string (length 1, tile $30 + count, then the
+ * $00 terminator) in the buffer at $0480,X; the address (row of the item, column 11) is already queued. The
+ * row reads: column 9 "x" ($58), 10 blank, 11 the digit, 12 blank, 13 the box border.
+ * When counts can go past 9 (large inventory) the whole field, columns 8-12, is rewritten with the "x" kept in
+ * its column on every row and the number right-aligned, ones always in column 11 (clear of the border):
+ *   under 10:  blank  x  blank  ones  blank     (exactly the original look)
+ *   10 and up: blank  x  tens   ones  blank
+ * Rewriting all five columns every time means no stale digit is left behind when a count drops (10 -> 9
+ * used to leave "90"). The registers end as after the original code, which continues at $B8EA (STX $6C). */
+uint16_t opt_TwoDigitCount(NES *n) {
+    if (!opt_big_inventory) return 0;
+    uint8_t item = n->ram[0x8A], count = n->ram[0x07C8 + item];
+    uint8_t x = n->x;
+    n->ram[0x0480 + (uint8_t)(x - 1)] -= 3;              /* address low byte: column 11 -> 8 */
+    const uint8_t two[5] = { 0x00, 0x58, (uint8_t)(0x30 + count / 10 % 10), (uint8_t)(0x30 + count % 10), 0x00 };
+    const uint8_t one[5] = { 0x00, 0x58, 0x00, (uint8_t)(0x30 + count % 10), 0x00 };
+    const uint8_t *t = count >= 10 ? two : one;
+    n->ram[0x0480 + x++] = 5;
+    for (int i = 0; i < 5; i++) n->ram[0x0480 + x++] = t[i];
+    n->ram[0x0480 + x] = 0;
+    n->x = x; n->y = item; n->a = 0;
+    n->p = (uint8_t)((n->p & ~0x83) | 0x02);         /* LDA #$00: Z set, N clear; ADC left carry clear */
+    return 0xB8EA;
+}
+
+/* Start with 9 of each item (the game's own maximum): the five counters $07C8-$07CC are cleared on a new game (bank A $A825-$A833)
+ * and by the game-over routine $AB04. */
+static void fill_items(NES *n) { for (int i = 0; i < 5; i++) n->ram[0x07C8 + i] = 9; }
+uint16_t opt_NewGameItems(NES *n) {             /* $A836, right after the clearing stores: refill, carry on */
+    if (opt_start_items) fill_items(n);
+    return 0;
+}
+uint16_t opt_ResetItems(NES *n) {               /* $AB04 LDA #$00 / STA x5 / RTS: fill instead, go to the RTS */
+    if (!opt_start_items) return 0;
+    fill_items(n);
+    n->a = 0;
+    n->p = (uint8_t)((n->p & ~0x80) | 0x02);       /* as after LDA #$00 */
+    return 0xAB15;
+}
+
+/* ---- experimental: visit every stage ----------------------------------------------------------------------
+ * After each stage the island map picks the next node by itself (bank A $B676 -> $E6). The boss node ($F5) is
+ * just another stage to it, and clearing it ends the island, so a normal run skips stages. With this option the
+ * route stays the game's own, but when it heads for the boss node while other stages are still uncleared, the
+ * boss runs away: it slides, on screen, to the next uncleared node (the same choice as the game's own move after
+ * a death in the arena, $BD01), and the node the player reaches is played as a normal stage. The boss fight
+ * comes when its node is the last stage left. */
+int opt_all_stages;
+
+#define BOSS_RUN_FRAMES 48
+static struct { int active, t; uint8_t x0, y0, x1, y1; } boss_run;
+
+/* map position of a node on the current island: table $A53E[island-1] -> (x, y) per node; 0 if none */
+static int node_pos(NES *n, int node, uint8_t *x, uint8_t *y) {
+    int island = n->ram[0xD0];
+    uint16_t tab = 0xA53E + 2 * (island - 1);
+    uint16_t base = (uint16_t)(nes_read(n, tab) | nes_read(n, tab + 1) << 8);
+    *x = nes_read(n, base + 2 * node);
+    *y = nes_read(n, base + 2 * node + 1);
+    return *x != 0xFF;
+}
+
+/* bank A $B461, right after the route ($B676) chose $E6 */
+uint16_t opt_BossRunsAway(NES *n) {
+    boss_run.active = 0;
+    if (!opt_all_stages) return 0;
+    uint8_t *ram = n->ram, boss = ram[0xF5];
+    if (ram[0xE6] != boss) return 0;
+    int next = -1;
+    for (int k = 1; k < 32 && next < 0; k++) {          /* next uncleared node after the boss's, wrapping */
+        int i = (boss + k) & 31;
+        if (ram[0x03E0 + i] < 0x50) next = i;
+    }
+    if (next < 0) return 0;                             /* the boss's node is the last stage: fight */
+    uint8_t x, y;
+    ram[0xF5] = (uint8_t)next;
+    if (!node_pos(n, next, &x, &y)) return 0;
+    boss_run.x0 = ram[0x0612]; boss_run.y0 = ram[0x0622];
+    boss_run.x1 = x; boss_run.y1 = y;
+    boss_run.t = 0;
+    boss_run.active = 1;
+    return 0;
+}
+
+/* bank A $B54E (player walking) and $B56F (waiting for a button): one step of the boss's slide per frame */
+uint16_t opt_BossRunFrame(NES *n) {
+    if (!boss_run.active || !opt_all_stages) return 0;
+    int t = ++boss_run.t;
+    n->ram[0x0612] = (uint8_t)(boss_run.x0 + (boss_run.x1 - boss_run.x0) * t / BOSS_RUN_FRAMES);
+    n->ram[0x0622] = (uint8_t)(boss_run.y0 + (boss_run.y1 - boss_run.y0) * t / BOSS_RUN_FRAMES);
+    if (t >= BOSS_RUN_FRAMES) boss_run.active = 0;
+    return 0;
+}
+
+/* bank C $B8FD, script op $5B: the player just touched a key, which would now turn into the lift that carries
+ * him to a bonus room. Key $1A leads to the warp room ("skip this island"), which would end a visit-every-stage
+ * run early: with that option it gives a life instead (the game's own extra-life routine $D013: +1 life,
+ * capped at 9, with the 1-up jingle) and the key is removed through the script's despawn path ($A4C9). */
+uint16_t opt_WarpKeyLife(NES *n) {
+    if (!opt_all_stages || n->ram[0x0650 + (n->x & 15)] != 0x1A) return 0;
+    CALL_GAME(n, 0xD013, 0xCFD7);
+    return 0xA4C9;
+}
+
+/* bank F $F685, end of a stage: the game is about to load the egg room ($D2 = $58; boss stages come here with
+ * their own area). With "skip the egg room" the chosen egg is applied here and the game goes straight to the
+ * island map, as the room's exit ($F885) does. Everything about the eggs is read from the user's ROM:
+ *  - the room deals 8 eggs into slots 6-13 from row ($82 & 7) of the type table at bank B $A964;
+ *  - each egg's script gives op27(value) at byte 26: $FF = extra life ($D013), else score ($CF5F, A = value);
+ *  - the slot picked goes to $E7, which steers the next move on the island map (bank A $B676). */
+int opt_skip_eggs, opt_egg_choice = 8;                  /* choice 0-7 = egg 1-8, 8 = random */
+
+static uint8_t prg_at(NES *n, int bank, uint16_t addr) {
+    size_t o = (size_t)bank * 0x2000 + (addr & 0x1FFF);
+    return o < n->prg_size ? n->prg[o] : 0;
+}
+
+uint16_t opt_SkipEggRoom(NES *n) {
+    if (!opt_skip_eggs || n->ram[0xD2] != 0x58) return 0;
+    uint8_t rng = n->ram[0x82];
+    int slot = opt_egg_choice < 8 ? opt_egg_choice : (rng >> 3) & 7;
+    uint8_t type = prg_at(n, 11, (uint16_t)(0xA964 + (rng & 7) * 8 + slot));
+    uint16_t table = (uint16_t)(prg_at(n, 7, 0x8012) | prg_at(n, 7, 0x8013) << 8);
+    uint16_t script = (uint16_t)(prg_at(n, 7, (uint16_t)(table + 2 * type)) | prg_at(n, 7, (uint16_t)(table + 2 * type + 1)) << 8);
+    uint8_t value = prg_at(n, 7, (uint16_t)(script + 26));
+    if (value == 0xFF) CALL_GAME(n, 0xD013, 0xCFD7);       /* +1 life (up to 9) with the 1-up jingle */
+    else { n->a = value; CALL_GAME(n, 0xCF5F, 0xDE59); }   /* the egg's points, pending in $07D0/$07D1 */
+    for (int i = 0; i < 1000 && (n->ram[0x7D0] | n->ram[0x7D1]); i++)
+        CALL_GAME(n, 0xC02D, 0xF89D);                     /* into the score, as the room does before leaving */
+    n->ram[0xE7] = (uint8_t)(6 + slot);
+    n->ram[0xF3] = 0;
+    n->a = 0x01; n->x = 0x08;                             /* island map, as the room's exit at $F885 */
+    return 0xF9A1;
+}

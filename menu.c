@@ -455,7 +455,7 @@ static int toggle_row(float *y, const char *lbl, const char *hint, int *val, int
 }
 /* segmented control, right-aligned; returns the clicked index or -1 */
 static int segmented(float right, float cy, const char *const *lbl, int n, int sel) {
-    float w[6], total = 4;
+    float w[9], total = 4;
     for (int i = 0; i < n; i++) { w[i] = text_w(13, 1, lbl[i]) + 24; total += w[i] + (i ? 2 : 0); }
     Box box = { right - total, cy - 15, total, 30 };
     fill_rr(box, 6, 0x99FFFFFF, 0x99FFFFFF);
@@ -604,6 +604,14 @@ static void tab_icon(int i, float x, float cy, uint32_t c) {
         line(x + 14, cy - 7, x + 11, cy - 3, 1.6f, c);
         line(x + 11, cy - 3, x + 14, cy + 1, 1.6f, c);
         line(x + 14, cy + 1, x + 3, cy + 1, 1.6f, c);
+    } else if (i == 3) {                             /* flask */
+        line(x + 6, cy - 8, x + 11, cy - 8, 1.6f, c);
+        line(x + 7, cy - 8, x + 7, cy - 3, 1.6f, c);
+        line(x + 10, cy - 8, x + 10, cy - 3, 1.6f, c);
+        line(x + 7, cy - 3, x + 2, cy + 7, 1.6f, c);
+        line(x + 10, cy - 3, x + 15, cy + 7, 1.6f, c);
+        line(x + 2, cy + 7, x + 15, cy + 7, 1.6f, c);
+        line(x + 5, cy + 2, x + 12, cy + 2, 1.6f, c);
     } else {                                         /* keyboard */
         Box k = { x, cy - 6, 17, 12 };
         stroke_rr(k, 2, 1.6f, c);
@@ -710,14 +718,14 @@ static MenuAction left_pause(MenuModel *m) {
 }
 
 static void tabs(void) {
-    static const char *names[3] = { "QOL", "Gameplay", "Controls" };
+    static const char *names[4] = { "General", "Gameplay", "Controls", "Experimental" };
     float rad[4] = { 10, 10, 0, 0 }, trad[4] = { 8, 8, 0, 0 };
     Box bar = { RIGHT.x, RIGHT.y, RIGHT.w, 46 };
     fill_rr4(bar, rad, 0x59D6ECFA, 0x59D6ECFA);
     hline(RIGHT.x, RIGHT.y + 46, RIGHT.w, 0xFFA9BED2);
-    if (in.tabstep) ui.tab = (ui.tab + in.tabstep + 3) % 3;
+    if (in.tabstep) ui.tab = (ui.tab + in.tabstep + 4) % 4;
     float x = RIGHT.x + 14;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         int sel = ui.tab == i;
         float w = text_w(14, 1, names[i]) + 16 + 8 + 36;
         Box t = { x, RIGHT.y + 8, w, 39 };
@@ -777,18 +785,62 @@ static MenuAction tab_qol(MenuModel *m) {
     return ch ? MA_SETTINGS : MA_NONE;
 }
 
-static MenuAction tab_gameplay(void) {
+/* yellow "Changes the original game" tag, right-aligned just before a row's switch */
+static void changes_badge(float y) {
+    static const char *t = "Changes the original game";
+    float w = text_w(11, 1, t) + 14, x = CX + CW - 46 - 14 - w;
+    Box b = { x, y + 19 - 10, w, 20 };
+    fill_rr(b, 5, 0xFFFFF1CC, 0xFFFFE8B0);
+    stroke_rr(b, 5, 1, 0xFFD69A00);
+    label(x + w / 2, y + 19, 11, 1, 0xFF5A3B00, t, 1);
+}
+static int option_row(float *y, const char *lbl, const char *hint, int *val, int sep) {
+    float row_y = *y;
+    int ch = toggle_row(y, lbl, hint, val, 1, sep);
+    changes_badge(row_y);
+    return ch;
+}
+
+static MenuAction tab_gameplay(MenuModel *m) {
+    Settings *s = m->set;
+    int ch = 0;
     float y = RIGHT.y + 58;
     y += paragraph(CX, y, CW, 13, C_BODY, "Optional changes to the original game. Each one is off by default and "
                    "marked, so you always know when you are not playing the original.", 21) + 12;
-    section(&y, "General");
-    label(CX, y + 19, 14, 0, C_MUTED, "No gameplay changes yet.", 0);
-    y += 38 + 8;
-    hline(CX, y, CW, 0x400F2740);
-    y += 12;
     section(&y, "Difficulty");
-    label(CX, y + 19, 14, 0, C_MUTED, "No difficulty options yet.", 0);
-    return MA_NONE;
+    ch |= option_row(&y, "Infinite energy", "time bars don't drain", &s->inf_energy, 1);
+    ch |= option_row(&y, "Infinite lives", NULL, &s->inf_lives, 0);
+    y += 10;
+    section(&y, "Items");
+    ch |= option_row(&y, "Large inventory", "up to 99 of each", &s->big_inventory, 1);
+    ch |= option_row(&y, "Start with 9 of each item", NULL, &s->start_items, 0);
+    return ch ? MA_SETTINGS : MA_NONE;
+}
+
+static MenuAction tab_experimental(MenuModel *m) {
+    Settings *s = m->set;
+    int ch = 0;
+    float y = RIGHT.y + 58;
+    y += paragraph(CX, y, CW, 13, C_BODY, "Experimental changes: they work, but haven't been played through as much as "
+                   "the rest. Off by default.", 21) + 12;
+    section(&y, "Route");
+    ch |= option_row(&y, "Visit every stage", "the boss runs until last", &s->all_stages, 0);
+    y += 4;
+    y += paragraph(CX, y, CW, 13, C_MUTED, "When the island map heads for the boss's stage while other stages are left, "
+                   "the boss runs to another one, so a run plays all 80 stages. Keys that would warp you to another "
+                   "island give a 1-up instead.", 20) + 12;
+    section(&y, "Egg room");
+    ch |= option_row(&y, "Skip the egg room", "straight to the map", &s->skip_eggs, s->skip_eggs);
+    if (s->skip_eggs) {
+        static const char *const eggs[] = { "1", "2", "3", "4", "5", "6", "7", "8", "Random" };
+        row_label(y, "Egg to take", NULL, C_INK);
+        int r = segmented(CX + CW, y + 19, eggs, 9, s->egg_choice);
+        if (r >= 0) { s->egg_choice = r; ch = 1; }
+        y += 42;
+        paragraph(CX, y, CW, 13, C_MUTED, "The eggs come in a new order every time, so a number picks a position, not "
+                  "a prize: you get its points or 1-up. The egg also decides which way the island map goes next.", 20);
+    }
+    return ch ? MA_SETTINGS : MA_NONE;
 }
 
 static void key_display_name(SDL_Keycode k, char *out, int size) {
@@ -976,7 +1028,7 @@ MenuAction menu_draw(MenuModel *m, SDL_Renderer *r, SDL_Texture *frame, const SD
     if (a) act = a;
     glass(RIGHT);
     tabs();
-    a = ui.tab == 0 ? tab_qol(m) : ui.tab == 1 ? tab_gameplay() : tab_controls(m);
+    a = ui.tab == 0 ? tab_qol(m) : ui.tab == 1 ? tab_gameplay(m) : ui.tab == 2 ? tab_controls(m) : tab_experimental(m);
     if (a) act = a;
 
     /* after the frame: move the focus, forget this frame's clicks */

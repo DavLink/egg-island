@@ -3,6 +3,8 @@
 #   wshook BANK ADDR function     widescreen only: may adjust state, then the game's code runs
 #   wsjump BANK ADDR function     widescreen only: returns 0 or the game address to continue at
 #   imm    BANK ADDR C-expression replaces the immediate operand of the instruction at ADDR
+#   optjump BANK ADDR function    gameplay option: returns 0 (original) or the game address to continue at
+#   optimm  BANK ADDR C-expression like imm, always evaluated; must give the original operand when the option is off
 # The functions are in ws_hooks.c. With widescreen off every expression evaluates to the original operand.
 
 hook   F E68B ws_DrawHook          # sprite builder: record objects as drawn
@@ -21,3 +23,23 @@ imm    D BD09 0x60 + (ws_spawn_extra > 0x5F ? 0x5F : ws_spawn_extra)        # CM
 
 # fruit reveal (script op $57)
 wsjump C B69F ws_RevealCheck
+
+# ---- gameplay options (launcher Gameplay tab; flags opt_* in ws_hooks.c, all 0 = original game) ----
+optjump E D034 opt_EnergyDrain               # infinite energy: skip the timed DEC $07D3
+optjump A BCF1 opt_LifeLost                  # infinite lives: skip DEC $07D2 after a death
+# large inventory: the 9-per-item caps become 99 (on the map, in the item list, the stone-hammer pickup)
+optimm  A B766 opt_big_inventory ? 0x64 : 0x0A   # CMP #$0A
+optimm  A B76A opt_big_inventory ? 0x63 : 0x09   # LDA #$09
+optimm  A B8B6 opt_big_inventory ? 0x64 : 0x0A   # CMP #$0A
+optimm  A B8BA opt_big_inventory ? 0x63 : 0x09   # LDA #$09
+optimm  A BB25 opt_big_inventory ? 0x63 : 0x09   # CMP #$09 (hammer pickup)
+optjump A B8D3 opt_TwoDigitCount             # item list: count field redrawn so 10+ fits (two digits)
+# start with 9 of each item: on a new game, and after a game over (both clear the counters)
+optjump A A836 opt_NewGameItems             # after the new-game reset STA $07C8..$07CC
+optjump A AB04 opt_ResetItems               # game-over reset routine: fill instead of clear, then RTS
+# experimental, visit every stage: the boss runs from the node the route heads for until it is the last stage
+optjump A B461 opt_BossRunsAway             # after the route ($B676) chose $E6
+optjump A B54E opt_BossRunFrame             # island map, player walking: boss slide step
+optjump A B56F opt_BossRunFrame             # island map, waiting for a button: boss slide step
+optjump C B8FD opt_WarpKeyLife              # touching key $1A (warp room, skip island): a 1-up instead
+optjump F F685 opt_SkipEggRoom               # end of a stage: skip the egg room, apply the chosen egg, go to the map

@@ -13,6 +13,8 @@
  *   -w PATH        write the audio to a WAV file
  *   -W M           widescreen with M-pixel margins (wide screenshots + self-check)
  *   -X PX          widescreen spawn distance                  -O LINES    overclock (extra CPU lines/frame)
+ *   -G LIST        gameplay options: any of energy,lives,items,start9 (infinite energy / lives, inventory
+ *                  up to 99, start with 9 of each item); experimental: allstages (visit every stage), skipeggs + egg=1..8|r (skip the egg room)
  * Debugging variables: OBJ_LOG, RAM_WATCH=B2,610, OAM_DUMP=frame|list|from-to, WS_OLD, WS_COLSTATS, NMI_TRACE_ALL,
  * NMI_DUMP/NMI_DUMP_FILE, TRACE_ROUTINE=addr, FALLBACK_LOG=path (recompiled core). */
 #include "nes.h"
@@ -92,6 +94,17 @@ static void parse_args(Options *o, int argc, char **argv) {
         else if (!strcmp(a, "-W") && more) o->wide = atoi(argv[++i]);
         else if (!strcmp(a, "-X") && more) ws_spawn_extra = atoi(argv[++i]);
         else if (!strcmp(a, "-O") && more) nes_overclock_lines = atoi(argv[++i]);
+        else if (!strcmp(a, "-G") && more) {             /* gameplay options: energy,lives,items */
+            const char *g = argv[++i];
+            opt_inf_energy = strstr(g, "energy") != NULL;
+            opt_inf_lives = strstr(g, "lives") != NULL;
+            opt_big_inventory = strstr(g, "items") != NULL;
+            opt_start_items = strstr(g, "start9") != NULL;
+            opt_all_stages = strstr(g, "allstages") != NULL;
+            opt_skip_eggs = strstr(g, "skipeggs") != NULL;
+            const char *e = strstr(g, "egg=");                     /* egg=1..8 or egg=r */
+            if (e) opt_egg_choice = e[4] >= '1' && e[4] <= '8' ? e[4] - '1' : 8;
+        }
         else if (!strcmp(a, "-n")) nmi_trace = trace_nmi;
         else if (!strcmp(a, "-S") && i + 2 < argc) { o->save_frame = atol(argv[++i]); o->save_path = argv[++i]; }
         else if (!strcmp(a, "-L") && i + 2 < argc) { o->load_frame = atol(argv[++i]); o->load_path = argv[++i]; }

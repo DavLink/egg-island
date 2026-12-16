@@ -182,7 +182,10 @@ static void repair_edges(NES *n, uint32_t *row, int line, int margin, int dx, in
     int vertical = R[RAM_AREA_TYPE] == 1 || n->ws_vscroll;
     int edge_rows = vertical && (line < 40 || line >= 216);
     for (int x = 0; x < 256; x++) {
-        int fix = edge_rows || (fx && x >= 256 - fx) || (x < 8 && !(n->ppumask & 0x02));
+        /* the leftmost tile column: scrolling left, the PPU shows the column the game is about to rewrite (a stale
+         * 1-8 pixel strip, hidden by the TV's overscan on a console but right next to the left margin here), and
+         * the game may also blank it; either way it is taken from the map like the margin beside it */
+        int fix = edge_rows || (fx && x >= 256 - fx) || x < 8;
         if (!fix || n->line_sprite[x]) continue;
         int e = map_pal(n, x + dx, line + dy);
         if (e < 0) continue;
@@ -335,6 +338,10 @@ void ws_render_objects(NES *n, uint32_t *out, int margin) {
         if (!o->drawn) continue;
         if ((o->flags & 0x03) != 0x03) continue;               /* active and visible, like the game ($E68B) */
         if ((uint16_t)o->x >> 8 == 0xFE) continue;             /* the game skips these too */
+        /* Frames below $80 come from the player's frame table ($8006). Another object only takes one for a moment
+         * while still off-screen: the fox of area $30 is player frame $02 for 3 frames as it starts running in from
+         * the left, so the margin showed a second Higgins. The console never displays it; neither do the margins. */
+        if (slot != 1 && o->frame < 0x80) continue;
         if (o->x < -margin - 128 || o->x > 256 + margin + 128) continue;
         draw_object(n, o, out, w, margin);
     }

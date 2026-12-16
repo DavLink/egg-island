@@ -13,6 +13,13 @@ typedef struct {
     int sound;
     int volume;         /* 0..100 */
     int flicker;        /* 1 = original 8-sprites-per-line limit */
+    int inf_energy;     /* gameplay options (change the original game): energy bars don't drain */
+    int inf_lives;      /*   lives are never lost */
+    int big_inventory;  /*   up to 99 of each item instead of 9 */
+    int start_items;    /*   start with 9 of each item (new game, after a game over) */
+    int all_stages;     /* experimental: visit every stage (the boss runs from the route until last) */
+    int skip_eggs;      /* experimental: skip the egg room after a stage */
+    int egg_choice;     /* the egg taken then: 0-7 = 1st-8th, 8 = random */
 } Settings;
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */

@@ -4,7 +4,7 @@
  *                                uses the one from last time (egg_island.ini next to the exe), else asks for it
  *
  * Keys: W A S D (or arrows) = D-pad, K = A (jump), L = B (attack), Enter = Start, Right Shift / Backspace = Select,
- *       F2 = reset, F5 = save state, F9 = load state, F7 = toggle 8-sprite limit, F8 = widescreen, Esc = quit.
+ *       F2 = reset, F5 = save state, F9 = load state, F7 = toggle the 8-sprite limit (off by default), F8 = widescreen, Esc = quit.
  * Built with -DRECOMP it runs the recompiled core, otherwise the interpreter (release build). */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -204,6 +204,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     cpu_run_until = run_recomp;
 #endif
     nes_reset(&nes);
+    nes.opt_no_sprite_limit = 1;                     /* no sprite flicker unless F7 turns it on */
     snprintf(state_path, sizeof state_path, "%s.state", rom);
     main_wnd = create_window(inst);
     audio_open();

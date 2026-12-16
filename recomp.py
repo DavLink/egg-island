@@ -66,7 +66,7 @@ def load_ws_patches():
         f = line.split("#", 1)[0].split(None, 3)
         if not f: continue
         key = (int(f[1], 16), int(f[2], 16))
-        if f[0] == "imm": imm[key] = f[3].strip()
+        if f[0] in ("imm", "optimm"): imm[key] = f[3].strip()   # optimm: expression keeps the original when off
         else: hooks[key] = (f[0], f[3].strip())
     return hooks, imm
 
@@ -123,6 +123,8 @@ class Recompiler:
                 out.append('    %s(n);   /* hook (observes, changes nothing) */' % fn)
             elif k == "wshook":   # widescreen only: may adjust state, then the original runs
                 out.append('    if (ws_spawn_extra) %s(n);   /* widescreen hook */' % fn)
+            elif k == "optjump":  # gameplay option: the function returns 0 (original) or where to continue
+                out.append('    { uint16_t t = %s(n); if (t) { n->pc = t; return 1; } }   /* gameplay option */' % fn)
             elif k == "wsjump":   # widescreen only: may send execution to another address of the game's code
                 out.append('    if (ws_spawn_extra) { uint16_t t = %s(n); if (t) { n->pc = t; return 1; } }'
                            '   /* widescreen decision */' % fn)
@@ -232,9 +234,9 @@ class Recompiler:
         addrs = sorted(self.code[b])
         o = list(HEAD)
         o += ['void %s(NES *n);' % v[0] for (hb, _), v in sorted(self.hand.items()) if hb == b]
-        o += ['%s %s(NES *n);' % ("uint16_t" if k == "wsjump" else "void", fn)
+        o += ['%s %s(NES *n);' % ("uint16_t" if k in ("wsjump", "optjump") else "void", fn)
               for (hb, _), (k, fn) in sorted(self.hooks.items()) if hb == b]
-        o += ['extern int ws_spawn_extra, ws_spawn_cur;']
+        o += ['extern int ws_spawn_extra, ws_spawn_cur;', 'extern int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items, opt_all_stages;']
         o += ['int hw_oracle(NES *n, void (*fn)(NES *), const char *name, int io_class, uint64_t until, uint16_t end_pc);']
         o.append('/* returns 0 if PC is not a traced instruction of bank %X, else 1 after running until a transfer or a check */' % b)
         o.append('int recomp_bank%X(NES *n, uint64_t until) {' % b)

@@ -52,6 +52,9 @@ static void apply_patches(NES *n) {
         const WsPatch *p = &ws_patches[i];
         if (p->addr != n->pc || prg_bank_of(n, n->pc) != p->bank) continue;
         if (p->kind == WS_HOOK) ((void (*)(NES *))p->fn)(n);
+        /* gameplay options: always consulted, each function returns the original behaviour when its option is off */
+        else if (p->kind == WS_OPTJUMP) { uint16_t t = ((uint16_t (*)(NES *))p->fn)(n); if (t) { n->pc = t; return; } }
+        else if (p->kind == WS_OPTIMM) imm_ovr = ((uint8_t (*)(NES *))p->fn)(n);
         else if (!ws_spawn_extra) continue;
         else if (p->kind == WS_WSHOOK) ((void (*)(NES *))p->fn)(n);
         else if (p->kind == WS_WSJUMP) { uint16_t t = ((uint16_t (*)(NES *))p->fn)(n); if (t) { n->pc = t; return; } }

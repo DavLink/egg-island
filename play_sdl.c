@@ -8,7 +8,7 @@
  * Settings and key bindings live in egg_island.cfg (the one in the current folder if there is one, else next to
  * the program, or --config FILE); the launcher rewrites it when something changes. Lines:
  *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
- *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  flicker=1
+ *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0
  * Hotkeys while playing: F5 save state, F9 load state, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
  *   F2 reset, Esc pause menu. Arrows are always a second D-pad.
  * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
@@ -38,7 +38,8 @@ static SDL_Texture *tex;
 static SDL_AudioDeviceID dev;
 static int audio_started;
 
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 1 };
+/* the original 8-sprites-per-line flicker is off unless the player turns it on */
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8 };
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static int rom_ok, has_state;
@@ -121,7 +122,15 @@ static void parse_setting(const char *k, const char *v) {
     else if (!SDL_strcasecmp(k, "vsync")) set.vsync = n != 0;
     else if (!SDL_strcasecmp(k, "sound")) set.sound = n != 0;
     else if (!SDL_strcasecmp(k, "volume")) set.volume = clamp(n, 0, 100);
-    else if (!SDL_strcasecmp(k, "flicker")) set.flicker = n != 0;
+    else if (!SDL_strcasecmp(k, "sprite_flicker")) set.flicker = n != 0;
+    else if (!SDL_strcasecmp(k, "infinite_energy")) set.inf_energy = n != 0;
+    else if (!SDL_strcasecmp(k, "infinite_lives")) set.inf_lives = n != 0;
+    else if (!SDL_strcasecmp(k, "large_inventory")) set.big_inventory = n != 0;
+    else if (!SDL_strcasecmp(k, "start_with_9_items")) set.start_items = n != 0;
+    else if (!SDL_strcasecmp(k, "visit_every_stage")) set.all_stages = n != 0;
+    else if (!SDL_strcasecmp(k, "skip_egg_room")) set.skip_eggs = n != 0;
+    else if (!SDL_strcasecmp(k, "egg_choice")) set.egg_choice = n >= 1 && n <= 8 ? n - 1 : 8;   /* 1-8 or random */
+    else if (!SDL_strcasecmp(k, "flicker")) {}      /* 1.0.x always saved flicker=1: ignored, so it starts off */
     else if (!SDL_strcasecmp(k, "filter")) {
         for (int i = 0; i < 3; i++) if (!SDL_strcasecmp(v, filter_names[i])) set.filter = i;
     } else fprintf(stderr, "config: unknown setting '%s'\n", k);
@@ -147,9 +156,15 @@ static void save_config(void) {
     fprintf(f, "# Egg Island settings, rewritten by the launcher. Key names as SDL understands them "
                "(W, Return, Right Shift, Space, Left Ctrl, ...).\n");
     for (int i = 0; i < BTN_COUNT; i++) fprintf(f, "%s=%s\n", btn_names[i], SDL_GetKeyName(keymap[i]));
-    fprintf(f, "widescreen=%d\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nflicker=%d\n",
+    fprintf(f, "widescreen=%d\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nsprite_flicker=%d\n",
             set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
             set.flicker);
+    fprintf(f, "# gameplay options: they change the original game\ninfinite_energy=%d\ninfinite_lives=%d\n"
+               "large_inventory=%d\nstart_with_9_items=%d\n", set.inf_energy, set.inf_lives, set.big_inventory,
+            set.start_items);
+    fprintf(f, "# experimental\nvisit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
+    if (set.egg_choice < 8) fprintf(f, "egg_choice=%d\n", set.egg_choice + 1);
+    else fprintf(f, "egg_choice=random\n");
     fclose(f);
 }
 
@@ -175,6 +190,17 @@ static void size_window(void) {
     SDL_SetWindowSize(win, (int)(picture_width() * k / r + 0.5), (int)(240 * k / r + 0.5));
 }
 
+/* gameplay options: flags read by the game-address patches (ws_patches.txt, ws_hooks.c) */
+static void apply_gameplay_options(void) {
+    opt_inf_energy = set.inf_energy;
+    opt_inf_lives = set.inf_lives;
+    opt_big_inventory = set.big_inventory;
+    opt_start_items = set.start_items;
+    opt_all_stages = set.all_stages;
+    opt_skip_eggs = set.skip_eggs;
+    opt_egg_choice = set.egg_choice;
+}
+
 /* brings the window, renderer and NES options in line with set */
 static void apply_settings(void) {
     Settings o = applied;
@@ -185,6 +211,7 @@ static void apply_settings(void) {
         size_window();
     if (set.filter != o.filter) SDL_SetTextureScaleMode(tex, set.filter == 2 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
     if (set.vsync != o.vsync) SDL_RenderSetVSync(ren, set.vsync);
+    apply_gameplay_options();
     applied = set;
 }
 
@@ -304,6 +331,89 @@ static void present_game(void) {
     SDL_RenderPresent(ren);
 }
 
+/* ---- debug recording (--debug) -------------------------------------------------------------------------
+ * egg_debug.log next to the program: the display/renderer at start, then one line per game frame (timings and
+ * camera). The last DBG_FRAMES pictures, exactly as presented, stay in memory; F12 writes them to
+ * egg_debug_frames/ as PPM images. Used to diagnose scrolling, stutter and tearing reports. */
+#define DBG_FRAMES 180
+static FILE *dbg;
+static char dbg_dir[1100];
+static uint32_t (*dbg_ring)[WS_WIDTH * 240];
+static int dbg_w[DBG_FRAMES];
+static long dbg_frame, dbg_fno[DBG_FRAMES];
+static double dbg_last_present;
+
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#else
+#define make_dir(p) mkdir(p, 0755)
+#endif
+
+static void debug_open(const char *base) {
+    char path[1200];
+    snprintf(dbg_dir, sizeof dbg_dir, "%s", base);
+    snprintf(path, sizeof path, "%segg_debug.log", base);
+    dbg = fopen(path, "w");
+    dbg_ring = calloc(DBG_FRAMES, sizeof *dbg_ring);
+    if (!dbg || !dbg_ring) { if (dbg) fclose(dbg); dbg = NULL; return; }
+    SDL_DisplayMode dm;
+    int di = SDL_GetWindowDisplayIndex(win);
+    if (!SDL_GetCurrentDisplayMode(di, &dm))
+        fprintf(dbg, "display %d: %dx%d @ %d Hz\n", di, dm.w, dm.h, dm.refresh_rate);
+    SDL_RendererInfo ri;
+    if (!SDL_GetRendererInfo(ren, &ri))
+        fprintf(dbg, "renderer %s, vsync flag %d\n", ri.name, !!(ri.flags & SDL_RENDERER_PRESENTVSYNC));
+    int ww, wh, ow, oh;
+    SDL_GetWindowSize(win, &ww, &wh); SDL_GetRendererOutputSize(ren, &ow, &oh);
+    fprintf(dbg, "window %dx%d points, %dx%d pixels; widescreen %d scale %d filter %s vsync %d fullscreen %d\n",
+            ww, wh, ow, oh, set.widescreen, set.scale, filter_names[set.filter], set.vsync, set.fullscreen);
+    fprintf(dbg, "frame  t_ms  run_ms  present_ms  since_last_present_ms  cam_x  cam_y  lock  mode  pad\n");
+    fflush(dbg);
+}
+
+/* after each presented game frame: t0..t2 = frame start, after emulation, after present (seconds) */
+static void debug_frame(double t0, double t1, double t2, int m) {
+    if (!dbg) return;
+    int slot = (int)(dbg_frame % DBG_FRAMES);
+    memcpy(dbg_ring[slot], frame_w == 256 ? nes.framebuffer : wide_buf, (size_t)frame_w * 240 * 4);
+    dbg_w[slot] = frame_w; dbg_fno[slot] = dbg_frame;
+    fprintf(dbg, "%ld %.2f %.2f %.2f %.2f %04X %04X %02X %d %02X\n", dbg_frame, t2 * 1000, (t1 - t0) * 1000,
+            (t2 - t1) * 1000, dbg_last_present ? (t2 - dbg_last_present) * 1000 : 0.0,
+            nes.ram[0xB2] | nes.ram[0xB3] << 8, nes.ram[0xB4] | nes.ram[0xB5] << 8, nes.ram[0xC0], m, nes.pad[0]);
+    for (int s = 1; s < 16; s++) {                   /* objects drawn into the margins this frame */
+        const struct WsObj *o = &nes.ws_obj_shown[s];
+        if (o->drawn && (o->flags & 3) == 3 && (o->x < 0 || o->x > 255))
+            fprintf(dbg, "  margin obj slot %d x %d y %d frame %02X flags %02X\n", s, o->x, o->y, o->frame, o->flags);
+    }
+    dbg_last_present = t2;
+    dbg_frame++;
+}
+
+static void debug_dump(void) {
+    if (!dbg) return;
+    char dir[1200], path[1300];
+    snprintf(dir, sizeof dir, "%segg_debug_frames", dbg_dir);
+    make_dir(dir);
+    long first = dbg_frame > DBG_FRAMES ? dbg_frame - DBG_FRAMES : 0;
+    for (long f = first; f < dbg_frame; f++) {
+        int slot = (int)(f % DBG_FRAMES), w = dbg_w[slot];
+        snprintf(path, sizeof path, "%s/frame_%06ld.ppm", dir, f);
+        FILE *o = fopen(path, "wb");
+        if (!o) continue;
+        fprintf(o, "P6\n%d 240\n255\n", w);
+        for (int i = 0; i < w * 240; i++) {
+            uint32_t c = dbg_ring[slot][i];
+            uint8_t rgb[3] = { (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c };
+            fwrite(rgb, 1, 3, o);
+        }
+        fclose(o);
+    }
+    fprintf(dbg, "F12: wrote frames %ld-%ld to %s\n", first, dbg_frame - 1, dir);
+    fflush(dbg);
+    SDL_SetWindowTitle(win, "Egg Island - debug: last 3 seconds saved");
+}
+
 static void queue_audio(void) {
     if (!dev) return;
     if (!set.sound) { SDL_ClearQueuedAudio(dev); return; }
@@ -330,6 +440,7 @@ static void start_game(int from_state) {
     audio_stop();
     nes_reset(&nes);
     if (from_state && nes_load_state(&nes, state_path)) SDL_SetWindowTitle(win, "Egg Island - no saved state");
+    if (dbg) { fprintf(dbg, "START %s at frame %ld\n", from_state ? "from save state" : "new game", dbg_frame); fflush(dbg); }
     mode = M_PLAY;
 }
 static void pause_game(void) {
@@ -350,6 +461,7 @@ static void save_state(void) {
 }
 static int load_state(void) {
     int bad = nes_load_state(&nes, state_path);
+    if (dbg) { fprintf(dbg, "LOAD state at frame %ld (%s)\n", dbg_frame, bad ? "failed" : "ok"); fflush(dbg); }
     SDL_SetWindowTitle(win, bad ? "Egg Island - no saved state" : "Egg Island - state loaded");
     return !bad;
 }
@@ -400,8 +512,10 @@ static int handle_key(SDL_Keycode key) {
 
 int main(int argc, char **argv) {
     const char *cfg_arg = NULL;
+    int debug = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--config") && i + 1 < argc) cfg_arg = argv[++i];
+        else if (!strcmp(argv[i], "--debug")) debug = 1;
         else snprintf(rom, sizeof rom, "%s", argv[i]);
     }
     /* draw at the display's real resolution: otherwise Windows stretches the window on scaled displays and the
@@ -420,6 +534,8 @@ int main(int argc, char **argv) {
         if (t) { fclose(t); snprintf(cfg_path, sizeof cfg_path, "egg_island.cfg"); }
         else snprintf(cfg_path, sizeof cfg_path, "%segg_island.cfg", base ? base : "");
     }
+    char base_dir[1024];
+    snprintf(base_dir, sizeof base_dir, "%s", base ? base : "");
     SDL_free(base);
     set = default_settings;
     memcpy(keymap, default_keymap, sizeof keymap);
@@ -442,9 +558,11 @@ int main(int argc, char **argv) {
     /* NES options: the sprite limit first, so ws_enable remembers it for when widescreen goes off */
     nes.opt_no_sprite_limit = !set.flicker;
     if (set.widescreen) ws_enable(&nes, ws_line_buf, 1);
+    apply_gameplay_options();
     applied = set;
     set_title();
 
+    if (debug) debug_open(base_dir);
     use_menu = menu_init(ren);
     if (use_menu) {
         if (rom[0] || rom_path_recall(ini_path, rom, sizeof rom)) {
@@ -477,6 +595,7 @@ int main(int argc, char **argv) {
         SDL_Event e;
         while (running && SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
+            else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12 && dbg) debug_dump();
             else if (e.type == SDL_CONTROLLERDEVICEADDED && !gc) gc = SDL_GameControllerOpen(e.cdevice.which);
             else if (e.type == SDL_CONTROLLERDEVICEREMOVED && gc
                      && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc))) {
@@ -501,11 +620,14 @@ int main(int argc, char **argv) {
         if (!running) break;
 
         if (mode == M_PLAY) {
+            double ft0 = (double)(SDL_GetPerformanceCounter() - t0) / freq;
             nes.pad[0] = read_pad(gc);
             nes_run_frame(&nes);
             queue_audio();
             upload_frame();
+            double ft1 = (double)(SDL_GetPerformanceCounter() - t0) / freq;
             present_game();
+            debug_frame(ft0, ft1, (double)(SDL_GetPerformanceCounter() - t0) / freq, mode);
         } else {
             MenuModel m2 = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
                              gc != NULL, EGG_VERSION, &set, keymap };

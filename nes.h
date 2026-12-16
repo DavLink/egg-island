@@ -120,7 +120,10 @@ int  ws_selftest(NES *n);                    /* per mille of playfield pixels th
 
 /* Widescreen patches by game address: ws_patches.txt, compiled into gen/ws_table.c by build.py and applied
  * by the interpreter (the recompiled code gets them inline from recomp.py). */
-enum { WS_HOOK, WS_WSHOOK, WS_WSJUMP, WS_IMM };
+enum { WS_HOOK, WS_WSHOOK, WS_WSJUMP, WS_IMM, WS_OPTJUMP, WS_OPTIMM };
+
+/* Gameplay options (launcher Gameplay tab), applied by the opt* patches of ws_patches.txt. 0 = original game. */
+extern int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items, opt_all_stages, opt_skip_eggs, opt_egg_choice;
 typedef struct { uint8_t bank, kind; uint16_t addr; void (*fn)(void); } WsPatch;
 extern const WsPatch ws_patches[];
 extern const int ws_patch_count;

@@ -18,4 +18,14 @@ filter=sharp
 vsync=1
 sound=1
 volume=100
-flicker=1
+sprite_flicker=0
+# gameplay options (they change the original game; 1 = on)
+infinite_energy=0
+infinite_lives=0
+large_inventory=0
+start_with_9_items=0
+# experimental
+visit_every_stage=0
+skip_egg_room=0
+# egg taken when the egg room is skipped: 1-8 or random
+egg_choice=random
