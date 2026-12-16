@@ -2,6 +2,8 @@
 
 # Egg Island
 
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/davlink)
+
 **A PC port of the NES game *Adventure Island II*.** It plays exactly like the original and adds widescreen, a launcher with settings, save states, gamepad support and optional gameplay changes.
 
 Egg Island is built by **static recompilation**: the game's 6502 code is translated into C and runs on a small NES hardware layer (CPU, MMC3, PPU, APU).
@@ -101,6 +103,10 @@ Everything generated from your ROM (`gen/`, `build/`, `out/`) stays on your mach
 | `oracle.c` | Checks replacement routines against the original on a copy of the machine |
 | `play_sdl.c`, `play_win32.c` | Front ends |
 | `headless.c`, `coverage.py` | Testing: no window; both cores compared over every area and many special states |
+
+## Support
+
+Egg Island is free. If you enjoy it, you can buy me a coffee on [Ko-fi](https://ko-fi.com/davlink).
 
 ## License
 
