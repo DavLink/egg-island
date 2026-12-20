@@ -216,6 +216,8 @@ static int check_job(void *unused) {
     if (!d) { fail("Couldn't reach GitHub. Check the internet connection."); return 0; }
 #ifdef _WIN32
     const char *suffix = "-windows-x64.zip";
+#elif defined(__APPLE__)
+    const char *suffix = "-macos-updates-not-supported";    /* no self-update on macOS yet: never matches */
 #else
     const char *suffix = appimage[0] ? "-linux-x64.AppImage" : "-linux-x64.tar.gz";
 #endif

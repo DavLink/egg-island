@@ -1,0 +1,20 @@
+# Builds the macOS download (EggIsland.app in a zip) with mac/build_release.sh and keeps it as a
+# workflow artifact (Actions > the run > Artifacts). No release is made. No ROM is involved.
+name: macOS build
+on:
+  push:
+    branches: [mac-build]
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install librsvg
+      - name: Build
+        run: bash mac/build_release.sh "0.0.0-mac-test"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EggIsland-macos
+          path: dist/EggIsland-0.0.0-mac-test-macos.zip

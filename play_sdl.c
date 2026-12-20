@@ -343,6 +343,18 @@ static int pick_rom(char *path, int size) {
     o.Flags = OFN_FILEMUSTEXIST;
     return GetOpenFileNameA(&o);
 }
+#elif defined(__APPLE__)
+/* the system file dialog through osascript (fixed command, nothing from the user goes into it) */
+static int pick_rom(char *path, int size) {
+    path[0] = 0;
+    FILE *p = popen("osascript -e 'POSIX path of (choose file with prompt "
+                    "\"Egg Island - select your Adventure Island II (NES) ROM\")' 2>/dev/null", "r");
+    if (!p) return 0;
+    if (!fgets(path, size, p)) path[0] = 0;
+    pclose(p);
+    path[strcspn(path, "\r\n")] = 0;
+    return path[0] != 0;
+}
 #else
 /* no file dialog in SDL2: ask zenity (GTK) or kdialog (KDE) if one is installed; else drag and drop or the
  * command line. Fixed commands, nothing from the user goes into them. */
