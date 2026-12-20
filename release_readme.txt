@@ -47,7 +47,7 @@ The launcher's Gameplay tab has optional changes to the game. They are all
 off by default, so the game plays as the original:
   Infinite energy    the time bars don't drain (hits still cost energy)
   Infinite lives     you never lose a life
-  Large inventory    up to 99 of each item instead of 9
+  Large inventory    up to 99 of each item and lives instead of 9
   Start with 9       9 of each item on a new game and after a game over
 
 The Experimental tab has "Visit every stage": when the island map heads for

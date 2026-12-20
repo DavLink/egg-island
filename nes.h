@@ -90,6 +90,9 @@ uint32_t nes_ram_hash(NES *n);
 uint32_t nes_live_ram_hash(NES *n);
 int  nes_save_state(NES *n, const char *path);    /* 0 = ok */
 int  nes_load_state(NES *n, const char *path);
+size_t nes_snapshot_size(void);                 /* rewind snapshots: machine + widescreen state, no picture */
+void nes_snapshot(const NES *n, uint8_t *out);
+void nes_restore(NES *n, const uint8_t *in);
 int  nes_is_expected_game(NES *n);                /* 1 if the loaded ROM is the game the port is made for */
 int  rom_path_recall(const char *ini, char *out, int size);   /* last ROM used (egg_island.ini), 0 if none */
 void rom_path_remember(const char *ini, const char *rom);
