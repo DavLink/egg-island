@@ -29,6 +29,7 @@ CONTROLS
   Right Shift        Select
   F5 / F9            Save / load state (saved next to your ROM)
   F8                 Widescreen on/off (384x240)
+  F6                 FPS counter on/off (picture fps and game fps)
   F7                 Sprite flicker on/off (the original 8-per-line limit; off by default)
   F11                Fullscreen (EggIsland.exe)
   F2                 Reset
@@ -47,7 +48,7 @@ The launcher's Gameplay tab has optional changes to the game. They are all
 off by default, so the game plays as the original:
   Infinite energy    the time bars don't drain (hits still cost energy)
   Infinite lives     you never lose a life
-  Large inventory    up to 99 of each item instead of 9
+  Large inventory    up to 99 of each item and lives instead of 9
   Start with 9       9 of each item on a new game and after a game over
 
 The Experimental tab has "Visit every stage": when the island map heads for
@@ -74,6 +75,12 @@ F8 shows more of the level on both sides. Enemies and items appear early
 enough to slide in from the sides, and the busier screens get extra CPU time
 so they don't slow down. With widescreen off the game runs exactly as on
 the console.
+
+
+CREDITS
+-------
+Egg Island by DavLink. Adventure Island II was made by Hudson Soft (1991).
+Support: https://ko-fi.com/davlink
 
 
 LEGAL

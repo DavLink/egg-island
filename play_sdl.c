@@ -3,16 +3,18 @@
  *   EggIsland [ROM] [--config FILE]
  *
  * It opens on the launcher (menu.c): pick the ROM once (file dialog or drag and drop; remembered in
- * egg_island.ini next to the program), change settings, Play / Continue from the save state. Esc during play
- * pauses and opens the same menu over the frozen picture (gamepad: Guide, or Back + Start).
- * Settings and key bindings live in egg_island.cfg (the one in the current folder if there is one, else next to
- * the program, or --config FILE); the launcher rewrites it when something changes. Lines:
+ * egg_island.ini), change settings, Play / Continue from the save state. Esc during play pauses and opens the
+ * same menu over the frozen picture (gamepad: Guide, or Back + Start).
+ * Settings and key bindings live in egg_island.cfg (the one in the current folder if there is one, else the
+ * settings folder, or --config FILE); the launcher rewrites it when something changes. The settings folder is
+ * the program's folder on Windows and ~/.local/share/EggIsland/ elsewhere (an AppImage or a system install
+ * can't write next to the program). Lines:
  *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
  *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0
- * Hotkeys while playing: F5 save state, F9 load state, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
+ * Hotkeys while playing: F5 save state, F9 load state, F6 FPS counter, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
  *   F2 reset, Esc pause menu. Arrows are always a second D-pad.
  * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
- * Where the menu can't be drawn (no text renderer outside Windows) it starts the game directly and Esc quits.
+ * Where the menu can't be drawn (a build without a text renderer) it starts the game directly and Esc quits.
  * Built with -DRECOMP it runs the recompiled core, otherwise the interpreter (release build). */
 #include <SDL.h>
 #include <stdio.h>
@@ -22,6 +24,7 @@
 #include <time.h>
 #include "nes.h"
 #include "menu.h"
+#include "rewind.h"
 
 #ifndef EGG_VERSION
 #define EGG_VERSION "dev"
@@ -39,7 +42,7 @@ static SDL_AudioDeviceID dev;
 static int audio_started;
 
 /* the original 8-sprites-per-line flicker is off unless the player turns it on */
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8 };
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0 };
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static int rom_ok, has_state;
@@ -129,6 +132,9 @@ static void parse_setting(const char *k, const char *v) {
     else if (!SDL_strcasecmp(k, "start_with_9_items")) set.start_items = n != 0;
     else if (!SDL_strcasecmp(k, "visit_every_stage")) set.all_stages = n != 0;
     else if (!SDL_strcasecmp(k, "skip_egg_room")) set.skip_eggs = n != 0;
+    else if (!SDL_strcasecmp(k, "no_slowdown")) set.no_slowdown = n != 0;
+    else if (!SDL_strcasecmp(k, "rewind")) set.rewind = n != 0;
+    else if (!SDL_strcasecmp(k, "show_fps")) set.show_fps = n != 0;
     else if (!SDL_strcasecmp(k, "egg_choice")) set.egg_choice = n >= 1 && n <= 8 ? n - 1 : 8;   /* 1-8 or random */
     else if (!SDL_strcasecmp(k, "flicker")) {}      /* 1.0.x always saved flicker=1: ignored, so it starts off */
     else if (!SDL_strcasecmp(k, "filter")) {
@@ -160,8 +166,9 @@ static void save_config(void) {
             set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
             set.flicker);
     fprintf(f, "# gameplay options: they change the original game\ninfinite_energy=%d\ninfinite_lives=%d\n"
-               "large_inventory=%d\nstart_with_9_items=%d\n", set.inf_energy, set.inf_lives, set.big_inventory,
-            set.start_items);
+               "large_inventory=%d\nstart_with_9_items=%d\nno_slowdown=%d\n", set.inf_energy, set.inf_lives,
+            set.big_inventory, set.start_items, set.no_slowdown);
+    fprintf(f, "rewind=%d\nshow_fps=%d\n", set.rewind, set.show_fps);
     fprintf(f, "# experimental\nvisit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
     if (set.egg_choice < 8) fprintf(f, "egg_choice=%d\n", set.egg_choice + 1);
     else fprintf(f, "egg_choice=random\n");
@@ -201,11 +208,24 @@ static void apply_gameplay_options(void) {
     opt_egg_choice = set.egg_choice;
 }
 
+/* extra CPU lines per frame: widescreen needs them, and "no slowdown" asks for them without widescreen */
+static void apply_overclock(void) {
+    nes_overclock_lines = (set.widescreen || set.no_slowdown) ? WS_OVERCLOCK_LINES : 0;
+}
+
+/* the rewind history only exists while the option is on (~20 MB) */
+static void apply_rewind(void) {
+    if (!set.rewind) rewind_free();
+    else if (rewind_init()) set.rewind = 0;
+}
+
 /* brings the window, renderer and NES options in line with set */
 static void apply_settings(void) {
     Settings o = applied;
     if (set.widescreen != o.widescreen) { ws_enable(&nes, ws_line_buf, set.widescreen); set_title(); }
     if (!set.widescreen) nes.opt_no_sprite_limit = !set.flicker;   /* in widescreen ws_enable owns it */
+    apply_overclock();                                            /* after ws_enable, which sets it too */
+    apply_rewind();
     if (set.fullscreen != o.fullscreen) SDL_SetWindowFullscreen(win, set.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     if (!set.fullscreen && (set.scale != o.scale || set.widescreen != o.widescreen || set.fullscreen != o.fullscreen))
         size_window();
@@ -272,7 +292,30 @@ static int pick_rom(char *path, int size) {
     return GetOpenFileNameA(&o);
 }
 #else
-static int pick_rom(char *path, int size) { (void)path; (void)size; return 0; }
+/* no file dialog in SDL2: ask zenity (GTK) or kdialog (KDE) if one is installed; else drag and drop or the
+ * command line. Fixed commands, nothing from the user goes into them. */
+static int pick_rom(char *path, int size) {
+    static const char *const cmds[] = {
+        "zenity --file-selection --title='Egg Island - select your Adventure Island II (NES) ROM' "
+        "--file-filter='NES ROM (*.nes) | *.nes *.NES' --file-filter='All files | *' 2>/dev/null",
+        "kdialog --title 'Egg Island - select your Adventure Island II (NES) ROM' "
+        "--getopenfilename . 'NES ROM (*.nes *.NES)' 2>/dev/null",
+    };
+    static const char *const tools[] = { "zenity", "kdialog" };
+    path[0] = 0;
+    for (int i = 0; i < 2; i++) {
+        char probe[64];
+        snprintf(probe, sizeof probe, "command -v %s >/dev/null 2>&1", tools[i]);
+        if (system(probe) != 0) continue;
+        FILE *p = popen(cmds[i], "r");
+        if (!p) continue;
+        if (!fgets(path, size, p)) path[0] = 0;
+        pclose(p);
+        path[strcspn(path, "\r\n")] = 0;
+        return path[0] != 0;                         /* the dialog was shown: cancel means no ROM */
+    }
+    return 0;
+}
 #endif
 
 static void message(Uint32 flags, const char *text) { SDL_ShowSimpleMessageBox(flags, "Egg Island", text, NULL); }
@@ -323,17 +366,47 @@ static void upload_frame(void) {
     frame_w = src.w;
 }
 
+/* ---- FPS counter (F6 or the General tab) ---------------------------------------------------------------
+ * Two numbers, each counted over the last second:
+ *   fps:  frames actually shown in the window (the PC keeping up; below 60 = stutter)
+ *   game: frames in which the game finished its work before the next NMI, i.e. its main loop was idle at
+ *         $E0B5-$E0CD (the same test as the verification checkpoints). Below 60 = the game itself slows down,
+ *         as on a real NES; screen transitions and deaths count here too, since the game is busy then. */
+static int use_menu;                    /* defined with the front-end state below */
+static int fps_shown, fps_idle;
+static Uint64 fps_t0;
+static char fps_text[64];
+static void fps_nmi(NES *n) { if (n->pc >= 0xE0B5 && n->pc <= 0xE0CD) fps_idle++; }
+static void fps_tick(void) {
+    Uint64 now = SDL_GetPerformanceCounter(), f = SDL_GetPerformanceFrequency();
+    if (!fps_t0) { fps_t0 = now; fps_shown = fps_idle = 0; }
+    fps_shown++;
+    if (now - fps_t0 >= f) {
+        double sec = (double)(now - fps_t0) / f;
+        snprintf(fps_text, sizeof fps_text, "%.0f fps  \xC2\xB7  game %.0f", fps_shown / sec, fps_idle / sec);
+        fps_shown = fps_idle = 0; fps_t0 = now;
+    }
+}
+
 static void present_game(void) {
     SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     SDL_RenderCopy(ren, tex, &src, &dst);
+    if (set.show_fps) {
+        nmi_trace = fps_nmi;
+        fps_tick();
+        if (fps_text[0]) {
+            if (use_menu) menu_draw_osd(ren, dst.x + 8, dst.y + 8, fps_text);
+            else SDL_SetWindowTitle(win, fps_text);
+        }
+    } else { nmi_trace = NULL; fps_t0 = 0; fps_text[0] = 0; }
     SDL_RenderPresent(ren);
 }
 
 /* ---- debug recording (--debug) -------------------------------------------------------------------------
- * egg_debug.log next to the program: the display/renderer at start, then one line per game frame (timings and
- * camera). The last DBG_FRAMES pictures, exactly as presented, stay in memory; F12 writes them to
+ * egg_debug.log in the settings folder: the display/renderer at start, then one line per game frame (timings
+ * and camera). The last DBG_FRAMES pictures, exactly as presented, stay in memory; F12 writes them to
  * egg_debug_frames/ as PPM images. Used to diagnose scrolling, stutter and tearing reports. */
 #define DBG_FRAMES 180
 static FILE *dbg;
@@ -438,6 +511,7 @@ static int mode, use_menu;
 
 static void start_game(int from_state) {
     audio_stop();
+    rewind_clear();
     nes_reset(&nes);
     if (from_state && nes_load_state(&nes, state_path)) SDL_SetWindowTitle(win, "Egg Island - no saved state");
     if (dbg) { fprintf(dbg, "START %s at frame %ld\n", from_state ? "from save state" : "new game", dbg_frame); fflush(dbg); }
@@ -461,6 +535,7 @@ static void save_state(void) {
 }
 static int load_state(void) {
     int bad = nes_load_state(&nes, state_path);
+    if (!bad) rewind_clear();
     if (dbg) { fprintf(dbg, "LOAD state at frame %ld (%s)\n", dbg_frame, bad ? "failed" : "ok"); fflush(dbg); }
     SDL_SetWindowTitle(win, bad ? "Egg Island - no saved state" : "Egg Island - state loaded");
     return !bad;
@@ -488,6 +563,37 @@ static int do_action(MenuAction a) {
     return 1;
 }
 
+/* ---- rewind ------------------------------------------------------------------------------------------- */
+
+#define REWIND_SPEED 2          /* snapshots popped per shown frame: rewinds at 2x */
+static int rewinding;
+
+static int rewind_held(SDL_GameController *gc) {
+    if (!set.rewind) return 0;
+    const Uint8 *ks = SDL_GetKeyboardState(NULL);
+    return ks[SDL_SCANCODE_BACKSPACE] || (gc && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+}
+
+/* one shown frame while rewinding: go back, then run a silent frame with no input to draw the picture
+ * (snapshots don't keep it); the next pop throws that frame away again */
+static void rewind_frame(void) {
+    if (!rewinding) {
+        rewinding = 1;
+        if (dev) SDL_ClearQueuedAudio(dev);
+        SDL_SetWindowTitle(win, "Egg Island - rewinding");
+    }
+    int ok = 0;
+    for (int i = 0; i < REWIND_SPEED; i++) ok |= rewind_pop(&nes);
+    if (!ok) { SDL_SetWindowTitle(win, "Egg Island - rewind: nothing older kept"); return; }
+    /* draw it: run one silent frame with no input, then put the machine back (nes_restore leaves the picture) */
+    static uint8_t *here;
+    if (!here && !(here = malloc(nes_snapshot_size()))) return;
+    nes_snapshot(&nes, here);
+    nes.pad[0] = 0;
+    nes_run_frame(&nes);
+    nes_restore(&nes, here);
+}
+
 /* hotkeys while playing; returns 0 to quit */
 static int handle_key(SDL_Keycode key) {
     switch (key) {
@@ -495,7 +601,7 @@ static int handle_key(SDL_Keycode key) {
         if (!use_menu) return 0;
         pause_game();
         break;
-    case SDLK_F2: nes_reset(&nes); break;
+    case SDLK_F2: nes_reset(&nes); rewind_clear(); break;
     case SDLK_F5: save_state(); break;
     case SDLK_F9: load_state(); break;
     case SDLK_F7:
@@ -504,6 +610,7 @@ static int handle_key(SDL_Keycode key) {
         settings_changed();
         SDL_SetWindowTitle(win, set.flicker ? "Egg Island - sprite limit on (original)" : "Egg Island - sprite limit off");
         break;
+    case SDLK_F6: set.show_fps ^= 1; settings_changed(); break;
     case SDLK_F8: set.widescreen ^= 1; settings_changed(); break;
     case SDLK_F11: set.fullscreen ^= 1; settings_changed(); break;
     }
@@ -526,7 +633,12 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    char *base = SDL_GetBasePath();
+#ifdef _WIN32
+    char *base = SDL_GetBasePath();                  /* settings next to the program */
+#else
+    char *base = SDL_GetPrefPath("", "EggIsland");   /* ~/.local/share/EggIsland/ (no org folder) */
+    if (!base) base = SDL_GetBasePath();
+#endif
     snprintf(ini_path, sizeof ini_path, "%segg_island.ini", base ? base : "");
     if (cfg_arg) snprintf(cfg_path, sizeof cfg_path, "%s", cfg_arg);
     else {
@@ -558,6 +670,8 @@ int main(int argc, char **argv) {
     /* NES options: the sprite limit first, so ws_enable remembers it for when widescreen goes off */
     nes.opt_no_sprite_limit = !set.flicker;
     if (set.widescreen) ws_enable(&nes, ws_line_buf, 1);
+    apply_overclock();
+    apply_rewind();
     apply_gameplay_options();
     applied = set;
     set_title();
@@ -621,9 +735,14 @@ int main(int argc, char **argv) {
 
         if (mode == M_PLAY) {
             double ft0 = (double)(SDL_GetPerformanceCounter() - t0) / freq;
-            nes.pad[0] = read_pad(gc);
-            nes_run_frame(&nes);
-            queue_audio();
+            if (rewind_held(gc)) rewind_frame();
+            else {
+                if (rewinding) { rewinding = 0; set_title(); }
+                nes.pad[0] = read_pad(gc);
+                nes_run_frame(&nes);
+                if (set.rewind) rewind_push(&nes);
+                queue_audio();
+            }
             upload_frame();
             double ft1 = (double)(SDL_GetPerformanceCounter() - t0) / freq;
             present_game();

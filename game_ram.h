@@ -20,6 +20,8 @@
 #define STATE_PLAY      0x02
 #define STATE_FADE      0x0A
 #define FIRST_MAP_AREA  0x60
+#define FIRST_BOSS_AREA 0x50    /* $50-$57: boss arenas of islands 1-8 */
+#define LAST_BOSS_AREA  0x57
 
 /* ---- object tables: 16 slots each, indexed by slot ---- */
 #define OBJ_FLAGS       0x600   /* bits 0-1 active/visible, bit 2 mirrored */

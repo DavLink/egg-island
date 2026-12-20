@@ -118,6 +118,19 @@ uint16_t opt_TwoDigitCount(NES *n) {
     return 0xB8EA;
 }
 
+/* Lives counter ($07D2) in the HUD: the stage ($CF31) and the island map ($B7F1) build it from two sprite
+ * slots, 6 the life icon (tile $11, 12 px left of the digit) and 7 the digit (tile $21 + 2 * lives); slots are
+ * attr $0720, x $0730, y $0740, tile $0750. With large inventory lives can reach 99: from 10 on, slot 6 shows
+ * the tens digit right next to the ones instead of the icon. Runs after the game wrote both slots. */
+uint16_t opt_LivesHud(NES *n) {
+    uint8_t lives = n->ram[0x07D2];
+    if (!opt_big_inventory || lives < 10) return 0;
+    n->ram[0x0757] = (uint8_t)(0x21 + 2 * (lives % 10));
+    n->ram[0x0756] = (uint8_t)(0x21 + 2 * (lives / 10 % 10));
+    n->ram[0x0736] = (uint8_t)(n->ram[0x0737] - 8);
+    return 0;
+}
+
 /* Start with 9 of each item (the game's own maximum): the five counters $07C8-$07CC are cleared on a new game (bank A $A825-$A833)
  * and by the game-over routine $AB04. */
 static void fill_items(NES *n) { for (int i = 0; i < 5; i++) n->ram[0x07C8 + i] = 9; }

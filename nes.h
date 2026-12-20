@@ -14,7 +14,7 @@
 #include "apu.h"
 
 #define WS_MARGIN          64   /* widescreen: pixels added on each side by the front ends (384x240 picture) */
-#define WS_OVERCLOCK_LINES 40   /* widescreen: extra CPU scanlines per frame (more objects are alive at once) */
+#define WS_OVERCLOCK_LINES 80   /* widescreen: extra CPU scanlines per frame (more objects are alive at once) */
 #define WS_WIDTH (256 + 2 * WS_MARGIN)
 
 /* The field order and types are part of the save-state format: add new fields only at the end. */
@@ -90,6 +90,9 @@ uint32_t nes_ram_hash(NES *n);
 uint32_t nes_live_ram_hash(NES *n);
 int  nes_save_state(NES *n, const char *path);    /* 0 = ok */
 int  nes_load_state(NES *n, const char *path);
+size_t nes_snapshot_size(void);                 /* rewind snapshots: machine + widescreen state, no picture */
+void nes_snapshot(const NES *n, uint8_t *out);
+void nes_restore(NES *n, const uint8_t *in);
 int  nes_is_expected_game(NES *n);                /* 1 if the loaded ROM is the game the port is made for */
 int  rom_path_recall(const char *ini, char *out, int size);   /* last ROM used (egg_island.ini), 0 if none */
 void rom_path_remember(const char *ini, const char *rom);

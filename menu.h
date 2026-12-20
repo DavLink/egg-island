@@ -20,6 +20,9 @@ typedef struct {
     int all_stages;     /* experimental: visit every stage (the boss runs from the route until last) */
     int skip_eggs;      /* experimental: skip the egg room after a stage */
     int egg_choice;     /* the egg taken then: 0-7 = 1st-8th, 8 = random */
+    int no_slowdown;    /* gameplay: extra CPU time each frame, so busy scenes don't slow down (always on in widescreen) */
+    int rewind;         /* hold Backspace / LB to go back up to 20 s */
+    int show_fps;       /* frame counter in the corner while playing */
 } Settings;
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */
@@ -51,6 +54,8 @@ void menu_open(int paused);         /* the menu appears: reset focus */
 MenuAction menu_event(MenuModel *m, const SDL_Event *e);
 /* Draws the menu over the whole output. frame/src/dst: the frozen game picture behind the pause menu (or NULL). */
 MenuAction menu_draw(MenuModel *m, SDL_Renderer *ren, SDL_Texture *frame, const SDL_Rect *src, const SDL_Rect *dst);
+/* One line of text in a dark box at output pixel (x, y), over the game picture (the FPS counter). */
+void menu_draw_osd(SDL_Renderer *ren, int x, int y, const char *s);
 void menu_quit(void);
 
 #endif

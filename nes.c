@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
 
 const uint32_t nes_palette_rgb[64] = {
     0x545454,0x001E74,0x081090,0x300088,0x440064,0x5C0030,0x540400,0x3C1800,0x202A00,0x083A00,0x004000,0x003C00,0x00323C,0x000000,0x000000,0x000000,
@@ -422,6 +423,34 @@ int nes_save_state(NES *n, const char *path) {
     fclose(f);
     return 0;
 }
+/* Snapshots for rewind: the machine (without the APU's sample buffer) and the widescreen state, not the
+ * picture or the per-line render data, which the next frame rewrites. */
+#define SNAP_A_END   (offsetof(NES, apu) + offsetof(APU, buf))
+#define SNAP_B_START (offsetof(NES, apu) + offsetof(APU, buf_len))
+#define SNAP_B_END   offsetof(NES, framebuffer)
+#define SNAP_C_START offsetof(NES, ws_margin)
+size_t nes_snapshot_size(void) {
+    return SNAP_A_END + (SNAP_B_END - SNAP_B_START) + (sizeof(NES) - SNAP_C_START);
+}
+void nes_snapshot(const NES *n, uint8_t *out) {
+    const uint8_t *p = (const uint8_t *)n;
+    memcpy(out, p, SNAP_A_END); out += SNAP_A_END;
+    memcpy(out, p + SNAP_B_START, SNAP_B_END - SNAP_B_START); out += SNAP_B_END - SNAP_B_START;
+    memcpy(out, p + SNAP_C_START, sizeof(NES) - SNAP_C_START);
+}
+void nes_restore(NES *n, const uint8_t *in) {
+    /* what belongs to this session, not to the snapshot */
+    uint8_t *prg = n->prg, *chr = n->chr; size_t prg_size = n->prg_size, chr_size = n->chr_size;
+    uint8_t no_limit = n->opt_no_sprite_limit; int margin = n->ws_margin; uint32_t *ws_fb = n->ws_fb;
+    uint8_t *p = (uint8_t *)n;
+    memcpy(p, in, SNAP_A_END); in += SNAP_A_END;
+    memcpy(p + SNAP_B_START, in, SNAP_B_END - SNAP_B_START); in += SNAP_B_END - SNAP_B_START;
+    memcpy(p + SNAP_C_START, in, sizeof(NES) - SNAP_C_START);
+    n->prg = prg; n->chr = chr; n->prg_size = prg_size; n->chr_size = chr_size;
+    n->opt_no_sprite_limit = no_limit; n->ws_margin = margin; n->ws_fb = ws_fb;
+    n->apu.buf_len = 0;
+}
+
 int nes_load_state(NES *n, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
