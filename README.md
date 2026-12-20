@@ -1,6 +1,9 @@
-<p align="center"><img src="egg.svg" width="128" alt="Egg Island"></p>
-
-# Egg Island
+<p align="center">
+  <img src="assets/egg.png" height="64" alt="">&nbsp;&nbsp;<img src="assets/wordmark.png" height="52" alt="Egg Island">
+</p>
+<p align="center">
+  <a href="https://github.com/DavLink/egg-island/releases/latest"><img src="https://img.shields.io/github/v/release/DavLink/egg-island?label=version&color=dbeafe&labelColor=1e40af" alt="Latest version"></a>
+</p>
 
 **A PC port of the NES game *Adventure Island II*.** It plays exactly like the original and adds widescreen, a launcher with settings, save states, gamepad support and optional gameplay changes.
 
@@ -33,7 +36,7 @@ Download `EggIsland-<version>-linux-x64.AppImage` (one file: `chmod +x` it and r
 - **Faithful.** Gameplay is checked against a reference NES interpreter at every frame checkpoint. With the extras off, the game runs exactly as on the console.
 - **Widescreen (F8, 384×240).** It shows 64 more pixels on each side, drawn from the level data. Enemies and items spawn early enough to slide in, and the busier screens get extra CPU time, so nothing slows down.
 - **Launcher and pause menu.** All the settings are in one place, they apply immediately and they're saved.
-- **Save states.** F5 saves, F9 loads.
+- **Save states.** F5 saves, F9 loads (RB / R3 on a gamepad).
 - **FPS counter** (optional, General tab or F6): frames shown per second, and frames per second the game itself keeps up with.
 - **Rewind** (optional, General tab). Hold Backspace, or LB on a gamepad, to go back up to 20 seconds.
 - **No sprite flicker.** The original 8-sprites-per-line limit is off by default (F7 turns it back on).
@@ -50,7 +53,7 @@ The launcher and the Esc menu have the same tabs:
 | **Enhancements** | Optional changes, all off by default: infinite energy, infinite lives, large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
 | **Updates** | "Search updates" checks the latest GitHub release, asks, then downloads and installs it (settings and save states are kept) and offers a restart. |
 | **Fixes** | On by default: **No slowdown** (extra CPU time so busy scenes keep full speed) and **No sprite flicker** (no 8-sprites-per-line limit). Both are always on in widescreen. |
-| **Controls** | Key remapping and hotkeys |
+| **Controls** | Remap the NES buttons and every hotkey, on the keyboard and the gamepad |
 | **About** | Credits, licenses and the Ko-fi link |
 
 Settings are saved in `egg_island.cfg` (`egg_island.cfg.example` shows the format), next to the program on Windows and in `~/.local/share/EggIsland/` on Linux.
@@ -60,8 +63,8 @@ Settings are saved in `egg_island.cfg` (`egg_island.cfg.example` shows the forma
 | Key | Action |
 |---|---|
 | W A S D / arrows | D-pad |
-| K | A (jump) |
-| L | B (attack) |
+| L | A (jump) |
+| K | B (attack) |
 | Enter | Start |
 | Right Shift | Select |
 | F5 / F9 | Save / load state |
@@ -73,7 +76,9 @@ Settings are saved in `egg_island.cfg` (`egg_island.cfg.example` shows the forma
 | F2 | Reset |
 | Esc | Pause menu (NoMenu build: quit) |
 
-**Gamepad:** D-pad or left stick; A/B = jump, X/Y = attack; Start; Back = Select. Guide, or Back + Start, opens the pause menu.
+**Gamepad:** D-pad or left stick; A or B = jump, X or Y = attack; Start; Back = Select; Guide, or Back + Start, opens the pause menu. These are fixed. The shoulder buttons and stick clicks (LB, RB, L3, R3) carry hotkeys: LB rewind (hold), RB save state, R3 load state.
+
+**Remapping:** in the launcher's Controls tab you can change every key except Esc (pause), and give Save state, Load state and Rewind any of LB, RB, L3 or R3. Click a slot, then press the key or button; Esc clears the slot.
 
 ## Troubleshooting
 

@@ -28,6 +28,15 @@ typedef struct {
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */
 
+/* hotkeys while playing; each has a key and a gamepad button (-1 = none) */
+enum { HK_PAUSE, HK_SAVE, HK_LOAD, HK_RESET, HK_WIDESCREEN, HK_FLICKER, HK_FPS, HK_FULLSCREEN, HK_REWIND, HK_COUNT };
+/* Gamepad: everything is fixed (D-pad, A/B jump, X/Y attack, Start, Back = Select, Guide or Back + Start = pause)
+ * except the shoulder buttons and the stick clicks, which can be given to these hotkeys. Pause is fixed on the
+ * keyboard too (Esc). */
+#define HK_HAS_PAD(i) ((i) == HK_SAVE || (i) == HK_LOAD || (i) == HK_REWIND)
+#define PAD_FREE(b) ((b) == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || (b) == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER || \
+                     (b) == SDL_CONTROLLER_BUTTON_LEFTSTICK || (b) == SDL_CONTROLLER_BUTTON_RIGHTSTICK)
+
 typedef enum {
     MA_NONE,
     MA_PLAY, MA_CONTINUE, MA_CHOOSE_ROM, MA_EXIT,                              /* launcher */
@@ -35,7 +44,8 @@ typedef enum {
     MA_SETTINGS,        /* a setting in *set changed: apply and save it */
     MA_KEYS,            /* keymap changed: save it */
     MA_RESET_KEYS, MA_RESET_SETTINGS,
-    MA_SEARCH_UPDATES, MA_INSTALL_UPDATE, MA_RESTART   /* launcher: self-update (update.c) */
+    MA_SEARCH_UPDATES, MA_INSTALL_UPDATE, MA_RESTART,  /* launcher: self-update (update.c) */
+    MA_RESUME_SESSION   /* launcher: continue the game that was interrupted */
 } MenuAction;
 
 typedef struct {
@@ -49,6 +59,11 @@ typedef struct {
     const char *version;
     Settings *set;
     SDL_Keycode *keymap;        /* MENU_BTN_COUNT entries */
+    int has_session;            /* an interrupted game can be resumed (<rom>.session) */
+    const char *session_time;   /* when it was last written */
+    int *padmap;                /* MENU_BTN_COUNT gamepad buttons (SDL_GameControllerButton, -1 none) */
+    SDL_Keycode *hotkeys;       /* HK_COUNT keys (SDLK_UNKNOWN none) */
+    int *hotpad;                /* HK_COUNT gamepad buttons (-1 none) */
 } MenuModel;
 
 int  menu_init(SDL_Renderer *ren);  /* 0 if menus can't be drawn on this platform (no text renderer) */

@@ -1,15 +1,29 @@
 # Settings and key bindings for the SDL front end. The launcher writes this file itself when you change something;
 # you can also copy this one to egg_island.cfg (in the current folder, or next to the executable, or pass --config FILE).
 # Key names as SDL understands them: Up, Down, Left, Right, Return, Space, Right Shift, Left Ctrl, A..Z, ...
-# (the arrow keys always work as a second D-pad)
+# (the arrow keys always work as a second D-pad; none = no binding)
+keys_version=2
 up=W
 down=S
 left=A
 right=D
-a=K
-b=L
+a=L
+b=K
 start=Return
 select=Right Shift
+# hotkeys (none = no binding). Pause is always Esc / Guide. On a gamepad only the shoulder buttons and the
+# stick clicks can be used (leftshoulder rightshoulder leftstick rightstick), for save/load state and rewind.
+key_save_state=F5
+pad_save_state=rightshoulder
+key_load_state=F9
+pad_load_state=rightstick
+key_reset=F2
+key_widescreen=F8
+key_sprite_flicker=F7
+key_fps=F6
+key_fullscreen=F11
+key_rewind=Backspace
+pad_rewind=leftshoulder
 # 1 = on, 0 = off
 widescreen=0
 scale=3

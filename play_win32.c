@@ -113,8 +113,8 @@ static int down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 static uint8_t read_pad(HWND h) {
     if (GetForegroundWindow() != h) return 0;
     uint8_t b = 0;                                    /* $4016 order: A B Select Start Up Down Left Right */
-    if (down('K')) b |= 0x01;
-    if (down('L')) b |= 0x02;
+    if (down('L')) b |= 0x01;                       /* L jumps, K attacks (as in the SDL front end) */
+    if (down('K')) b |= 0x02;
     if (down(VK_RSHIFT) || down(VK_BACK)) b |= 0x04;
     if (down(VK_RETURN)) b |= 0x08;
     if (down('W') || down(VK_UP)) b |= 0x10;

@@ -48,8 +48,8 @@ is one (or --config FILE).
 CONTROLS
 --------
   W A S D / arrows   D-pad
-  K                  A (jump)
-  L                  B (attack)
+  L                  A (jump)
+  K                  B (attack)
   Enter              Start
   Right Shift        Select
   F5 / F9            Save / load state
@@ -60,10 +60,12 @@ CONTROLS
   F2                 Reset
   Esc                Pause menu
 
-Gamepad: D-pad or left stick, A/B = jump, X/Y = attack, Start, Back =
-Select. Guide, or Back + Start, opens the pause menu.
+Gamepad: D-pad or left stick, A/B = jump, X/Y = attack, Start, Back = Select
+(fixed). LB rewind (hold), RB save state, R3 load state. Guide, or Back +
+Start, always pauses.
 
-To change the keys, use the Controls tab in the launcher.
+To change keys (all but Esc) and to give hotkeys LB, RB, L3 or R3, use the
+Controls tab in the launcher; Esc clears a slot.
 
 
 ENHANCEMENTS AND FIXES
@@ -89,6 +91,14 @@ The Fixes tab lifts the NES's limits, and both are on by default:
   No slowdown        extra CPU time, so busy scenes keep full speed
   No sprite flicker  all sprites on every line (F7 switches it in game)
 Widescreen always uses both.
+
+
+IF THE GAME CLOSES SUDDENLY
+---------------------------
+While you play, the game keeps a session file next to the ROM (.session),
+updated every 10 seconds. After a crash, a closed window or a power cut, the
+launcher offers "Resume last session". Exit game in the pause menu ends the
+game and removes it. Your F5 save state is separate and never touched.
 
 
 UPDATES

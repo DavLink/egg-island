@@ -398,7 +398,6 @@ static const char *const tr_es[][2] = {
     { "Load state", "Cargar estado" },
     { "No save yet", "Sin guardado" },
     { "Reset game", "Reiniciar juego" },
-    { "Quit to launcher", "Volver al launcher" },
     { "Exit game", "Salir del juego" },
     { "Display", "Pantalla" },
     { "Widescreen", "Widescreen" },
@@ -432,7 +431,7 @@ static const char *const tr_es[][2] = {
     { "Egg room", "Sala de huevos" },
     { "Skip the egg room", "Saltar la sala de huevos" },
     { "After each stage, go straight to the island map with the egg chosen below.", "Tras cada fase vas directo al mapa de la isla con el huevo elegido abajo." },
-    { "Egg to take", "Huevo a coger" },
+    { "Egg to take", "Huevo a escoger" },
     { "Random", "Aleatorio" },
     { "The eggs come in a new order every time, so a number picks a position, not a prize: you get its points or 1-up. The egg also decides which way the island map goes next.", "Los huevos salen en otro orden cada vez, as\xC3\xAD" " que el n\xC3\xBA" "mero elige una posici\xC3\xB3" "n, no un premio: te llevas sus puntos o su vida extra. El huevo tambi\xC3\xA9" "n decide hacia d\xC3\xB3" "nde sigue el mapa." },
     { "Fixes for the NES's limits. They don't change how the game plays.", "Correcciones de los l\xC3\xAD" "mites de la NES. No cambian c\xC3\xB3" "mo se juega." },
@@ -488,6 +487,20 @@ static const char *const tr_es2[][2] = {
     { "Update failed", "Error al actualizar" },
     { "Dev build", "Versi\xC3\xB3" "n de desarrollo" },
     { "Updates are for release builds.", "Las actualizaciones son para las versiones publicadas." },
+    { "Action", "Acci\xC3\xB3" "n" },
+    { "Press a button\xE2\x80\xA6", "Pulsa un bot\xC3\xB3" "n\xE2\x80\xA6" },
+    { "Connect a controller", "Conecta un mando" },
+    { "none", "ninguno" },
+    { "Click a slot, then press the key or button. Esc clears it.", "Haz clic en una casilla y pulsa la tecla o el bot\xC3\xB3" "n. Esc la deja vac\xC3\xAD" "a." },
+    { "The arrow keys and the left stick always work as a second D-pad. Esc and the Guide button open the pause menu. On a gamepad, A or B jumps and X or Y attacks; only the shoulder buttons and the stick clicks (LB, RB, L3, R3) can be assigned.", "Las flechas y el stick izquierdo siempre sirven como segunda cruceta. Esc y el bot\xC3\xB3" "n Gu\xC3\xAD" "a abren el men\xC3\xBA" " de pausa. En el mando, A o B salta y X o Y ataca; solo se pueden asignar los gatillos y los clics de los sticks (LB, RB, L3, R3)." },
+    { "Hotkeys", "Atajos" },
+    { "picture and game frames per second", "fotogramas de imagen y de juego por segundo" },
+    { "hold %s", "mant\xC3\xA9" "n %s" },
+    { "up to 20 s", "hasta 20 s" },
+    { "all sprites on every line", "todos los sprites en cada l\xC3\xAD" "nea" },
+    { "The NES shows only 8 sprites per line and makes the rest flicker. This draws them all. Its hotkey switches it while playing. Widescreen always uses it.", "La NES solo muestra 8 sprites por l\xC3\xAD" "nea y hace parpadear el resto. Esto los dibuja todos. Su atajo lo cambia durante el juego. El modo widescreen siempre lo usa." },
+    { "Resume last session", "Reanudar \xC3\xBA" "ltima sesi\xC3\xB3" "n" },
+    { "Interrupted %s", "Interrumpida %s" },
     { "Update available", "Actualizaci\xC3\xB3" "n disponible" },
     { "Egg Island v%s is available (you have v%s). Download and install it now? Your settings and save states are kept.", "Egg Island v%s est\xC3\xA1" " disponible (tienes la v%s). \xC2\xBF" "Descargarla e instalarla ahora? Se conservan tus ajustes y partidas guardadas." },
     { "Download and install", "Descargar e instalar" },
@@ -694,7 +707,7 @@ static int button(Box b, int style, const char *lbl, float size, int bold, const
     float cx = b.x + b.w / 2;
     if (icon != IC_NONE) {
         float k = size * 1.05f / 16, tw = text_w(size, bold, lbl);
-        float iw = icon == IC_PLAY ? size * 0.75f : 16 * k, gap = size * 0.5f, x0 = cx - (iw + gap + tw) / 2;
+        float iw = icon == IC_PLAY ? size * 0.75f : 16 * k, gap = lbl[0] ? size * 0.5f : 0, x0 = cx - (iw + gap + tw) / 2;
         if (icon == IC_PLAY) play_icon(x0, y + h1 / 2, size * 0.85f, tc);
         else btn_icon(icon, x0, y + h1 / 2, k, tc);
         text(x0 + iw + gap, y, size, bold, tc, lbl);
@@ -1251,10 +1264,12 @@ static MenuAction left_launcher(MenuModel *m) {
     shadow_rr(card, 9, 1, 1, 0x0A0F172A);
     fill_rr(card, 9, 0xF0FFFFFF, 0xF0FFFFFF);
     stroke_rr(card, 9, 1, C_LINE);
-    const char *bl = m->rom_ok ? "Change" : "Choose\xE2\x80\xA6";
-    float bw = text_w(11, 2, bl) + 30;
-    Box cb = { card.x + card.w - bw - 9, card.y + 13, bw, 24 };
+    /* with a ROM, only a small icon button (tooltip "Change"), so "ROM verified" has room in every language */
+    const char *bl = m->rom_ok ? "" : "Choose\xE2\x80\xA6";
+    float bw = m->rom_ok ? 26 : text_w(11, 2, bl) + 30;
+    Box cb = { card.x + card.w - bw - 9, card.y + 12, bw, m->rom_ok ? 26 : 24 };
     if (button(cb, ST_PLAIN, bl, 11, 2, NULL, IC_SWAP)) act = MA_CHOOSE_ROM;
+    if (m->rom_ok && mouse_in(cb)) { tip_text = "Change"; tip_anchor = cb; }
     const char *title, *line2;
     if (m->rom_error) { warn_icon(card.x + 18, card.y + 25, C_RED); title = "Not the right file"; line2 = m->rom_error; }
     else if (m->rom_ok) { check_icon(card.x + 18, card.y + 25, C_GREEN); title = "ROM verified"; line2 = m->rom_path; }
@@ -1267,9 +1282,17 @@ static MenuAction left_launcher(MenuModel *m) {
     label(tx, card.y + 34, 10.5f, 0, m->rom_error ? C_RED : C_MUTED, buf, 0);
     y += 60;
 
-    Box play = { x, y, w, 46 };
-    if (button(play, m->rom_ok ? ST_GLOSS : ST_OFF, "Play Game", 16, 1, NULL, IC_PLAY)) act = MA_PLAY;
-    y += 56;
+    int sess = m->rom_ok && m->has_session;          /* an interrupted game: resuming it is the main button */
+    if (sess) {
+        snprintf(sub, sizeof sub, T("Interrupted %s"), m->session_time);
+        Box rs = { x, y, w, 52 };
+        if (button(rs, ST_GLOSS, "Resume last session", 14, 1, sub, IC_PLAY)) act = MA_RESUME_SESSION;
+        y += 62;
+    }
+    Box play = { x, y, w, sess ? 40 : 46 };
+    if (button(play, !m->rom_ok ? ST_OFF : sess ? ST_PLAIN : ST_GLOSS, "Play Game", sess ? 13 : 16, 1, NULL, IC_PLAY))
+        act = MA_PLAY;
+    y += sess ? 50 : 56;
     if (m->has_state) snprintf(sub, sizeof sub, T("Saved %s"), m->state_time);
     else snprintf(sub, sizeof sub, "%s", T("No save state yet"));
     Box cont = { x, y, w, 50 };
@@ -1281,33 +1304,37 @@ static MenuAction left_launcher(MenuModel *m) {
     return act;
 }
 
+static void key_display_name(SDL_Keycode k, char *out, int size);
+
 static MenuAction left_pause(MenuModel *m) {
     MenuAction act = MA_NONE;
-    float x = LEFT.x + 14, w = LEFT.w - 28, y = LEFT.y + 16, half = (w - 10) / 2;
+    float x = LEFT.x + 14, w = LEFT.w - 28, y = LEFT.y + 16;
     char sub[64];
-    Box b1 = { x + 3, y + 8, 5, 16 }, b2 = { x + 12, y + 8, 5, 16 };
+    Box b1 = { x + 2, y + 4, 4, 14 }, b2 = { x + 9, y + 4, 4, 14 };   /* pause sign, title, hint below */
     fill_rr(b1, 1, C_BLUE, C_BLUE);
     fill_rr(b2, 1, C_BLUE, C_BLUE);
-    label(x + 28, y + 16, 20, 1, C_INK, "Paused", 0);
-    label(x + w, y + 17, 12, 0, C_MUTED, "Esc to resume", 2);
-    y += 44;
-    Box res = { x, y, w, 54 };
-    if (button(res, ST_GLOSS, "Resume", 20, 1, NULL, IC_PLAY)) act = MA_RESUME;
-    y += 66;
-    Box sv = { x, y, half, 48 }, ld = { x + half + 10, y, half, 48 };
-    if (button(sv, ST_PLAIN, "Save state", 14, 1, "F5", IC_NONE)) act = MA_SAVE_STATE;
-    if (m->has_state) snprintf(sub, sizeof sub, "F9 \xC2\xB7 %s", m->state_time);
-    else snprintf(sub, sizeof sub, "No save yet");
-    if (button(ld, m->has_state ? ST_PLAIN : ST_OFF, "Load state", 14, 1, sub, IC_NONE)) act = MA_LOAD_STATE;
+    label(x + 22, y + 11, 16, 1, C_INK, "Paused", 0);
+    label(x + 22, y + 31, 11, 0, C_MUTED, "Esc to resume", 0);
+    y += 50;
+    Box res = { x, y, w, 46 };
+    if (button(res, ST_GLOSS, "Resume", 16, 1, NULL, IC_PLAY)) act = MA_RESUME;
+    y += 56;
+    Box sv = { x, y, w, 50 };
+    char kn[48];
+    key_display_name(m->hotkeys[HK_SAVE], kn, sizeof kn);
+    if (button(sv, ST_PLAIN, "Save state", 12.5f, 1, kn, IC_SAVE)) act = MA_SAVE_STATE;
     y += 60;
-    Box rs = { x, y, w, 40 };
-    if (button(rs, ST_PLAIN, "Reset game", 14, 1, NULL, IC_NONE)) act = MA_RESET_GAME;
+    key_display_name(m->hotkeys[HK_LOAD], kn, sizeof kn);
+    if (m->has_state) snprintf(sub, sizeof sub, "%s \xC2\xB7 %s", kn, m->state_time);
+    else snprintf(sub, sizeof sub, "%s", T("No save yet"));
+    Box ld = { x, y, w, 50 };
+    if (button(ld, m->has_state ? ST_PLAIN : ST_OFF, "Load state", 12.5f, 1, sub, IC_SAVE)) act = MA_LOAD_STATE;
+    y += 60;
+    Box rs = { x, y, w, 36 };
+    if (button(rs, ST_PLAIN, "Reset game", 12.5f, 2, NULL, IC_REFRESH)) act = MA_RESET_GAME;
 
-    float by = LEFT.y + LEFT.h - 18 - 38;
-    Box ex = { x, by, w, 38 }, ql = { x, by - 48, w, 38 };
-    hline(x, by - 60, w, C_SEP);
-    if (button(ql, ST_PLAIN, "Quit to launcher", 14, 0, NULL, IC_NONE)) act = MA_QUIT_TO_LAUNCHER;
-    if (button(ex, ST_DANGER, "Exit game", 14, 0, NULL, IC_NONE)) act = MA_EXIT;
+    Box ex = { x, LEFT.y + LEFT.h - 14 - 34, w, 34 };     /* ends the game: back to the launcher */
+    if (button(ex, ST_PLAIN, "Exit game", 12.5f, 2, NULL, IC_EXIT)) act = MA_QUIT_TO_LAUNCHER;
     return act;
 }
 
@@ -1332,6 +1359,62 @@ static void tabs(void) {
     hline(RIGHT.x + 16, RIGHT.y + 49, RIGHT.w - 32, C_SEP);
 }
 
+/* ---- key and gamepad names, and hints that show the current bindings --------------------------------- */
+
+static void key_display_name(SDL_Keycode k, char *out, int size) {
+    const char *n = k == SDLK_UNKNOWN ? "\xE2\x80\x94" : SDL_GetKeyName(k);
+    if (k == SDLK_RETURN) n = "Enter";
+    else if (k == SDLK_ESCAPE) n = "Esc";
+    else if (k == SDLK_BACKSPACE) n = "Bksp";
+    snprintf(out, (size_t)size, "%s", n[0] ? n : "?");
+}
+static const char *pad_name(int b) {
+    switch (b) {
+    case SDL_CONTROLLER_BUTTON_A: return "A";
+    case SDL_CONTROLLER_BUTTON_B: return "B";
+    case SDL_CONTROLLER_BUTTON_X: return "X";
+    case SDL_CONTROLLER_BUTTON_Y: return "Y";
+    case SDL_CONTROLLER_BUTTON_BACK: return "Back";
+    case SDL_CONTROLLER_BUTTON_GUIDE: return "Guide";
+    case SDL_CONTROLLER_BUTTON_START: return "Start";
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "L3";
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return "R3";
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return "LB";
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return "RB";
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: return "D-pad \xE2\x86\x91";
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return "D-pad \xE2\x86\x93";
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return "D-pad \xE2\x86\x90";
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "D-pad \xE2\x86\x92";
+    case -1: return "\xE2\x80\x94";
+    default: return "Btn";
+    }
+}
+/* "<first> · <key> · <text>", leaving out the parts that are missing; text is translated */
+static void hint_keys(char *out, int size, const char *first, SDL_Keycode key, const char *text, int unused) {
+    char kn[48];
+    (void)unused;
+    out[0] = 0;
+    if (first) snprintf(out, (size_t)size, "%s", first);
+    if (key != SDLK_UNKNOWN) {
+        key_display_name(key, kn, sizeof kn);
+        size_t l = strlen(out);
+        snprintf(out + l, (size_t)size - l, "%s%s", l ? " \xC2\xB7 " : "", kn);
+    }
+    if (text) {
+        size_t l = strlen(out);
+        snprintf(out + l, (size_t)size - l, "%s%s", l ? " \xC2\xB7 " : "", T(text));
+    }
+}
+/* rewind: "hold <key> · <pad> · up to 20 s" */
+static void hint_hold(char *out, int size, SDL_Keycode key, int pad) {
+    char kn[48], held[96];
+    key_display_name(key, kn, sizeof kn);
+    snprintf(held, sizeof held, T("hold %s"), key != SDLK_UNKNOWN ? kn : pad_name(pad));
+    if (key != SDLK_UNKNOWN && pad >= 0)
+        snprintf(out, (size_t)size, "%s \xC2\xB7 %s \xC2\xB7 %s", held, pad_name(pad), T("up to 20 s"));
+    else snprintf(out, (size_t)size, "%s \xC2\xB7 %s", held, T("up to 20 s"));
+}
+
 static MenuAction tab_qol(MenuModel *m) {
     Settings *s = m->set;
     int ch = 0, r;
@@ -1340,7 +1423,9 @@ static MenuAction tab_qol(MenuModel *m) {
     static const char *const filters[3] = { "Sharp (integer)", "Stretch", "Smooth" };
 
     card_begin(&y, "Display");
-    ch |= toggle_row(&y, "Widescreen", "384\xC3\x97" "240 \xC2\xB7 F8", &s->widescreen, 1, 1);
+    char h[160];
+    hint_keys(h, sizeof h, "384\xC3\x97" "240", m->hotkeys[HK_WIDESCREEN], NULL, 0);
+    ch |= toggle_row(&y, "Widescreen", h, &s->widescreen, 1, 1);
     row_label(y, "Window size", NULL, C_INK);
     r = segmented(CX + CW, y + ROW / 2, sizes, 4, s->fullscreen ? 3 : s->scale - 2);
     if (r == 3) { s->fullscreen = 1; ch = 1; }
@@ -1369,10 +1454,12 @@ static MenuAction tab_qol(MenuModel *m) {
     card_end(&y);
 
     card_begin(&y, "Visual");
-    ch |= toggle_row(&y, "FPS counter", "F6 \xC2\xB7 picture and game frames per second", &s->show_fps, 1, 0);
+    hint_keys(h, sizeof h, NULL, m->hotkeys[HK_FPS], "picture and game frames per second", 0);
+    ch |= toggle_row(&y, "FPS counter", h, &s->show_fps, 1, 0);
     card_end(&y);
     card_begin(&y, "Play");
-    ch |= toggle_row(&y, "Rewind", "hold Backspace or LB \xC2\xB7 up to 20 s", &s->rewind, 1, 0);
+    hint_hold(h, sizeof h, m->hotkeys[HK_REWIND], m->hotpad[HK_REWIND]);
+    ch |= toggle_row(&y, "Rewind", h, &s->rewind, 1, 0);
     card_end(&y);
     return ch ? MA_SETTINGS : MA_NONE;
 }
@@ -1457,14 +1544,16 @@ static MenuAction tab_fixes(MenuModel *m) {
     } else ch |= toggle_row(&y, "No slowdown", "busy scenes keep full speed", &s->no_slowdown, 1, 0);
     card_end(&y);
     card_begin(&y, "Picture");
-    tip("The NES shows only 8 sprites per line and makes the rest flicker. This draws them all. F7 switches it "
-        "while playing. Widescreen always uses it.");
+    tip("The NES shows only 8 sprites per line and makes the rest flicker. This draws them all. Its hotkey switches "
+        "it while playing. Widescreen always uses it.");
     if (s->widescreen) {
         int shown = 1;
         toggle_row(&y, "No sprite flicker", "always on in widescreen", &shown, 0, 0);
     } else {
         int nf = !s->flicker;
-        if (toggle_row(&y, "No sprite flicker", "F7 \xC2\xB7 all sprites on every line", &nf, 1, 0)) {
+        char h[160];
+        hint_keys(h, sizeof h, NULL, m->hotkeys[HK_FLICKER], "all sprites on every line", 0);
+        if (toggle_row(&y, "No sprite flicker", h, &nf, 1, 0)) {
             s->flicker = !nf;
             ch = 1;
         }
@@ -1473,73 +1562,115 @@ static MenuAction tab_fixes(MenuModel *m) {
     return ch ? MA_SETTINGS : MA_NONE;
 }
 
-static void key_display_name(SDL_Keycode k, char *out, int size) {
-    const char *n = SDL_GetKeyName(k);
-    if (k == SDLK_RETURN) n = "Enter";
-    snprintf(out, (size_t)size, "%s", n[0] ? n : "?");
-}
 
+/* Controls: two tables (NES buttons, hotkeys), each cell a key or gamepad button to rebind.
+ * ui.listen = kind * 32 + index while waiting for a key or button: 0 button key, 1 button pad, 2 hotkey key,
+ * 3 hotkey pad. A key or button does one thing only: binding a used one swaps it with its old slot. */
+enum { LK_KEY, LK_PAD, LK_HKEY, LK_HPAD };
+static int bind_chip(Box k, const char *name, int listening, int enabled) {
+    W w = { -1, 0, 0, 0 };
+    if (enabled) w = widget(k);
+    key_chip(k, name, listening ? 1 : enabled ? 0 : 2, w.hot);
+    if (w.focus) focus_ring(k, 5);
+    return w.hit;
+}
 static MenuAction tab_controls(MenuModel *m) {
     static const int order[MENU_BTN_COUNT] = { 4, 5, 6, 7, 0, 1, 3, 2 };    /* Up Down Left Right A B Start Select */
     static const char *const names[MENU_BTN_COUNT] = { "A \xC2\xB7 jump", "B \xC2\xB7 attack", "Select", "Start",
                                                        "Up", "Down", "Left", "Right" };
-    static const char *const pad[MENU_BTN_COUNT] = { "A / B", "X / Y", "Back", "Start",
-                                                     "D-pad \xE2\x86\x91", "D-pad \xE2\x86\x93",
-                                                     "D-pad \xE2\x86\x90", "D-pad \xE2\x86\x92" };
-    static const char *const hot[8][2] = { { "Pause menu", "Esc" }, { "Save state", "F5" }, { "Load state", "F9" },
-                                           { "Widescreen", "F8" }, { "Sprite flicker", "F7" },
-                                           { "Fullscreen", "F11" }, { "Reset", "F2" },
-                                           { "Rewind (hold)", "Bksp" } };
+    static const char *const hk[HK_COUNT] = { "Pause menu", "Save state", "Load state", "Reset", "Widescreen",
+                                              "Sprite flicker", "FPS counter", "Fullscreen", "Rewind (hold)" };
     MenuAction act = MA_NONE;
-    float y = RIGHT.y + 58, aside_w = 172, gx = CX;
-    y += paragraph(CX, y, CW - aside_w - 20, 13, C_BODY, "Click a slot, then press the key. Esc cancels. "
-                   "The arrow keys always work as a second D-pad.", 21) + 6;
-    float top = y;
-    label(gx, y + 12, 13, 1, C_HEAD, "Button", 0);
-    label(gx + 104, y + 12, 13, 1, C_HEAD, "Keyboard", 0);
-    label(gx + 244, y + 12, 13, 1, C_HEAD, "Gamepad", 0);
-    y += 24;
-    for (int r = 0; r < MENU_BTN_COUNT; r++) {
-        int b = order[r];
-        char kn[48];
-        hline(gx, y, 350, C_SEP);
-        label(gx, y + 17, 14, 0, C_INK, names[b], 0);
-        int listening = ui.listen == b;
-        if (listening) snprintf(kn, sizeof kn, "Press a key\xE2\x80\xA6");
-        else key_display_name(m->keymap[b], kn, sizeof kn);
-        float kw = text_w(12, 1, kn) + 20;
-        if (kw < 52) kw = 52;
-        Box k = { gx + 104, y + 4, kw, 26 };
-        W ww = widget(k);
-        key_chip(k, kn, listening ? 1 : 0, ww.hot);
-        if (ww.focus) focus_ring(k, 5);
-        if (ww.hit) ui.listen = b;
-        float pw = text_w(12, 0, pad[b]) + 20;
-        Box p = { gx + 244, y + 4, pw < 52 ? 52 : pw, 26 };
-        key_chip(p, pad[b], 2, 0);
-        y += 34;
+    float y = RIGHT.y + 58;
+    Box introw = { CX - 6, y, CW + 12, 22 };
+    float hx = text_w(12.5f, 0, "Click a slot, then press the key or button. Esc clears it.");
+    label(CX, y + 11, 12.5f, 0, C_MUTED, "Click a slot, then press the key or button. Esc clears it.", 0);
+    tip("The arrow keys and the left stick always work as a second D-pad. Esc and the Guide button open the pause "
+        "menu. On a gamepad, A or B jumps and X or Y attacks; only the shoulder buttons and the stick clicks (LB, RB, "
+        "L3, R3) can be assigned.");
+    {   /* the (i) after the intro: reuse row_tip with a row box at this height */
+        float save = y;
+        Box r = introw;
+        r.y = save - (ROW - 22) / 2;
+        row_tip(CX + hx + 6, r, 0);
     }
-    Box rd = { gx, y + 10, text_w(13, 0, "Restore defaults") + 32, 32 };
-    if (button(rd, ST_PLAIN, "Restore defaults", 13, 0, NULL, IC_NONE)) { act = MA_RESET_KEYS; ui.listen = -1; }
-
-    Box a = { CX + CW - aside_w, top, aside_w, 32 + 8 * 28 };
-    fill_rr(a, 8, 0x8CFFFFFF, 0x8CFFFFFF);
-    stroke_rr(a, 8, 1, 0xFFB8CBDD);
-    label(a.x + 12, a.y + 16, 13, 1, C_HEAD, "Hotkeys", 0);
-    for (int i = 0; i < 8; i++) {
-        float ry = a.y + 32 + i * 28 + 13;
-        label(a.x + 12, ry, 13, 0, C_BODY, hot[i][0], 0);
-        float kw = text_w(11, 1, hot[i][1]) + 12;
-        Box k = { a.x + a.w - 12 - kw, ry - 9, kw, 18 };
-        fill_rr(k, 4, 0xFFFFFFFF, 0xFFE6EEF5);
-        stroke_rr(k, 4, 1, 0xFFA9BED2);
-        label(k.x + kw / 2, ry, 11, 1, C_INK, hot[i][1], 1);
+    y += 30;
+    const float rh = 30, cw = 84;
+    const float bx = CX, kx1 = CX + 112, px1 = kx1 + cw + 8;                 /* buttons table */
+    const float hx0 = CX + 300, kx2 = hx0 + 148, px2 = kx2 + cw + 8;       /* hotkeys table */
+    label(bx, y + 9, 12, 2, C_HEAD, "Button", 0);
+    label(kx1, y + 9, 12, 2, C_HEAD, "Keyboard", 0);
+    label(px1, y + 9, 12, 2, C_HEAD, "Gamepad", 0);
+    label(hx0, y + 9, 12, 2, C_HEAD, "Action", 0);
+    label(kx2, y + 9, 12, 2, C_HEAD, "Keyboard", 0);
+    label(px2, y + 9, 12, 2, C_HEAD, "Gamepad", 0);
+    y += 22;
+    char kn[48], buf[300];
+    int pad_ok = m->gamepad;
+    for (int r = 0; r < HK_COUNT; r++) {
+        float ry = y + r * rh;
+        if (r < MENU_BTN_COUNT) {                                         /* NES button row */
+            int b = order[r];
+            hline(bx, ry, px1 + cw - bx, C_SEP);
+            ellipsize(buf, sizeof buf, T(names[b]), 12.5f, 0, kx1 - bx - 6);
+            label(bx, ry + rh / 2, 12.5f, 0, C_INK, buf, 0);
+            int lk = ui.listen == LK_KEY * 32 + b, lp = ui.listen == LK_PAD * 32 + b;
+            if (lk) snprintf(kn, sizeof kn, "%s", T("Press a key\xE2\x80\xA6")); else key_display_name(m->keymap[b], kn, sizeof kn);
+            ellipsize(buf, sizeof buf, kn, 11, 1, cw - 10);
+            Box k = { kx1, ry + 3, cw, rh - 6 };
+            if (bind_chip(k, buf, lk, 1)) ui.listen = LK_KEY * 32 + b;
+            snprintf(kn, sizeof kn, "%s", lp ? T("Press a button\xE2\x80\xA6") : pad_name(m->padmap[b]));
+            ellipsize(buf, sizeof buf, kn, 11, 1, cw - 10);
+            Box p = { px1, ry + 3, cw, rh - 6 };
+            (void)lp;                                                     /* gamepad: fixed */
+            key_chip(p, b == 0 ? "A / B" : b == 1 ? "X / Y" : pad_name(m->padmap[b]), 2, 0);
+        }
+        hline(hx0, ry, px2 + cw - hx0, C_SEP);                             /* hotkey row */
+        ellipsize(buf, sizeof buf, T(hk[r]), 12.5f, 0, kx2 - hx0 - 6);
+        label(hx0, ry + rh / 2, 12.5f, 0, C_INK, buf, 0);
+        int lk = ui.listen == LK_HKEY * 32 + r, lp = ui.listen == LK_HPAD * 32 + r;
+        if (lk) snprintf(kn, sizeof kn, "%s", T("Press a key\xE2\x80\xA6")); else key_display_name(m->hotkeys[r], kn, sizeof kn);
+        ellipsize(buf, sizeof buf, kn, 11, 1, cw - 10);
+        Box k = { kx2, ry + 3, cw, rh - 6 };
+        if (r == HK_PAUSE) key_chip(k, "Esc", 2, 0);                      /* pause: fixed */
+        else if (bind_chip(k, buf, lk, 1)) ui.listen = LK_HKEY * 32 + r;
+        snprintf(kn, sizeof kn, "%s", lp ? T("Press a button\xE2\x80\xA6") : pad_name(m->hotpad[r]));
+        ellipsize(buf, sizeof buf, kn, 11, 1, cw - 10);
+        Box p = { px2, ry + 3, cw, rh - 6 };
+        if (!HK_HAS_PAD(r)) key_chip(p, r == HK_PAUSE ? "Guide" : "\xE2\x80\x94", 2, 0);   /* fixed / keyboard-only */
+        else if (bind_chip(p, buf, lp, pad_ok)) ui.listen = LK_HPAD * 32 + r;
+        if (HK_HAS_PAD(r) && !pad_ok && mouse_in(p)) { tip_text = "Connect a controller"; tip_anchor = p; }
     }
-    float gy = a.y + a.h + 18;
-    circle(a.x + 8, gy, 4.5f, m->gamepad ? 0xFF2FA84F : 0xFFAEBBC8);
-    label(a.x + 20, gy, 13, m->gamepad, m->gamepad ? C_GREEN : C_MUTED,
+    y += HK_COUNT * rh + 14;
+    Box rd = { CX, y, text_w(12.5f, 2, "Restore defaults") + 46, 32 };
+    if (button(rd, ST_PLAIN, "Restore defaults", 12.5f, 2, NULL, IC_REFRESH)) { act = MA_RESET_KEYS; ui.listen = -1; }
+    float gy = y + 16, gx = hx0;
+    circle(gx + 5, gy, 4.5f, m->gamepad ? 0xFF16A34A : 0xFFAEBBC8);
+    label(gx + 16, gy, 12.5f, m->gamepad ? 2 : 0, m->gamepad ? C_GREEN : C_MUTED,
           m->gamepad ? "Controller connected" : "No controller", 0);
     return act;
+}
+
+/* binds key k (or pad button b) to the listened slot; a binding used elsewhere on the same device swaps */
+static MenuAction bind_key(MenuModel *m, SDL_Keycode k) {
+    int kind = ui.listen / 32, idx = ui.listen % 32;
+    ui.listen = -1;
+    SDL_Keycode *slot = kind == LK_KEY ? &m->keymap[idx] : &m->hotkeys[idx], old = *slot;
+    if (old == SDLK_ESCAPE) old = SDLK_UNKNOWN;      /* Esc always pauses anyway: don't hand it to another slot */
+    for (int i = 0; i < MENU_BTN_COUNT; i++) if (&m->keymap[i] != slot && m->keymap[i] == k) m->keymap[i] = old;
+    for (int i = 0; i < HK_COUNT; i++) if (&m->hotkeys[i] != slot && m->hotkeys[i] == k) m->hotkeys[i] = old;
+    *slot = k;
+    return MA_KEYS;
+}
+static MenuAction bind_pad(MenuModel *m, int b) {
+    if (!PAD_FREE(b)) return MA_NONE;                /* only LB RB L3 R3: keep waiting */
+    int kind = ui.listen / 32, idx = ui.listen % 32;
+    ui.listen = -1;
+    int *slot = kind == LK_PAD ? &m->padmap[idx] : &m->hotpad[idx], old = *slot;
+    for (int i = 0; i < MENU_BTN_COUNT; i++) if (&m->padmap[i] != slot && m->padmap[i] == b) m->padmap[i] = old;
+    for (int i = 0; i < HK_COUNT; i++) if (&m->hotpad[i] != slot && m->hotpad[i] == b) m->hotpad[i] = old;
+    *slot = b;
+    return MA_KEYS;
 }
 
 /* ---- public ------------------------------------------------------------------------------------------- */
@@ -1580,16 +1711,18 @@ MenuAction menu_event(MenuModel *m, const SDL_Event *e) {
         break;
     case SDL_KEYDOWN: {
         SDL_Keycode k = e->key.keysym.sym;
-        if (ui.listen >= 0) {                        /* binding a key */
+        if (ui.listen >= 0) {                        /* waiting for a key or button */
             if (e->key.repeat) break;
-            int b = ui.listen;
-            ui.listen = -1;
-            if (k == SDLK_ESCAPE) break;
-            SDL_Keycode old = m->keymap[b];
-            for (int i = 0; i < MENU_BTN_COUNT; i++)
-                if (i != b && m->keymap[i] == k) m->keymap[i] = old;   /* swap instead of a duplicate */
-            m->keymap[b] = k;
-            return MA_KEYS;
+            int kind = ui.listen / 32, idx = ui.listen % 32;
+            if (k == SDLK_ESCAPE) {                  /* Esc clears the slot */
+                ui.listen = -1;
+                if (kind == LK_KEY) m->keymap[idx] = SDLK_UNKNOWN;
+                else if (kind == LK_HKEY) m->hotkeys[idx] = SDLK_UNKNOWN;
+                else if (kind == LK_HPAD) m->hotpad[idx] = -1;
+                return MA_KEYS;
+            }
+            if (kind == LK_KEY || kind == LK_HKEY) return bind_key(m, k);
+            break;                                   /* a gamepad slot: keys other than Esc are ignored */
         }
         switch (k) {
         case SDLK_ESCAPE:
@@ -1614,7 +1747,12 @@ MenuAction menu_event(MenuModel *m, const SDL_Event *e) {
         break;
     }
     case SDL_CONTROLLERBUTTONDOWN:
-        if (ui.listen >= 0) { if (e->cbutton.button == SDL_CONTROLLER_BUTTON_B) ui.listen = -1; break; }
+        if (ui.listen >= 0) {
+            int kind = ui.listen / 32;
+            if (kind == LK_PAD || kind == LK_HPAD) return bind_pad(m, e->cbutton.button);
+            if (e->cbutton.button == SDL_CONTROLLER_BUTTON_B) ui.listen = -1;   /* waiting for a key: B cancels */
+            break;
+        }
         switch (e->cbutton.button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP: nav(-1, 0); break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: nav(1, 0); break;
@@ -1629,7 +1767,7 @@ MenuAction menu_event(MenuModel *m, const SDL_Event *e) {
             break;
         case SDL_CONTROLLER_BUTTON_START:
             if (m->paused) return MA_RESUME;
-            if (m->rom_ok) return MA_PLAY;
+            if (m->rom_ok) return m->has_session ? MA_RESUME_SESSION : MA_PLAY;
             break;
         }
         break;

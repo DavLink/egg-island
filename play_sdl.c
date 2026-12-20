@@ -46,6 +46,8 @@ static int audio_started;
 static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0 };  /* the fixes start on */
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
+static char session_path[1100], session_time[64];   /* <rom>.session: the game in progress, kept by itself */
+static int has_session;
 static int rom_ok, has_state;
 
 #ifdef RECOMP
@@ -65,21 +67,40 @@ static void run_recomp(NES *n, uint64_t until) {
 /* NES pad bits as read by the game ($4016 order: A B Select Start Up Down Left Right) */
 enum { BTN_A, BTN_B, BTN_SELECT, BTN_START, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_COUNT };
 static const char *btn_names[BTN_COUNT] = { "a", "b", "select", "start", "up", "down", "left", "right" };
-static const SDL_Keycode default_keymap[BTN_COUNT] = { SDLK_k, SDLK_l, SDLK_RSHIFT, SDLK_RETURN,
+static const SDL_Keycode default_keymap[BTN_COUNT] = { SDLK_l, SDLK_k, SDLK_RSHIFT, SDLK_RETURN,
                                                        SDLK_w, SDLK_s, SDLK_a, SDLK_d };
 static SDL_Keycode keymap[BTN_COUNT];
+/* gamepad: the face buttons are fixed (A or B jumps, X or Y attacks); the rest can be rebound */
+static const int default_padmap[BTN_COUNT] = { -1, -1,
+                                               SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
+                                               SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+                                               SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT };
+static int padmap[BTN_COUNT];
+static const char *hk_names[HK_COUNT] = { "pause", "save_state", "load_state", "reset", "widescreen",
+                                          "sprite_flicker", "fps", "fullscreen", "rewind" };
+static const SDL_Keycode default_hotkeys[HK_COUNT] = { SDLK_ESCAPE, SDLK_F5, SDLK_F9, SDLK_F2, SDLK_F8,
+                                                       SDLK_F7, SDLK_F6, SDLK_F11, SDLK_BACKSPACE };
+/* on the gamepad: RB save state, R3 load state, LB rewind; Guide (or Back + Start) always pauses */
+static const int default_hotpad[HK_COUNT] = { -1, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSTICK,
+                                              -1, -1, -1, -1, -1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER };
+static SDL_Keycode hotkeys[HK_COUNT];
+static int hotpad[HK_COUNT];
+static int keys_version;                          /* 2: the config already has the L-jump / K-attack defaults */
+static void default_bindings(void) {
+    memcpy(keymap, default_keymap, sizeof keymap);
+    memcpy(padmap, default_padmap, sizeof padmap);
+    memcpy(hotkeys, default_hotkeys, sizeof hotkeys);
+    memcpy(hotpad, default_hotpad, sizeof hotpad);
+}
 
 static uint8_t read_gamepad(SDL_GameController *gc) {
-    static const struct { SDL_GameControllerButton button; int bit; } map[] = {
-        { SDL_CONTROLLER_BUTTON_A, BTN_A }, { SDL_CONTROLLER_BUTTON_B, BTN_A },
-        { SDL_CONTROLLER_BUTTON_X, BTN_B }, { SDL_CONTROLLER_BUTTON_Y, BTN_B },
-        { SDL_CONTROLLER_BUTTON_START, BTN_START }, { SDL_CONTROLLER_BUTTON_BACK, BTN_SELECT },
-        { SDL_CONTROLLER_BUTTON_DPAD_UP, BTN_UP }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, BTN_DOWN },
-        { SDL_CONTROLLER_BUTTON_DPAD_LEFT, BTN_LEFT }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, BTN_RIGHT },
-    };
     uint8_t b = 0;
-    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
-        if (SDL_GameControllerGetButton(gc, map[i].button)) b |= 1 << map[i].bit;
+    if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B))
+        b |= 1 << BTN_A;
+    if (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_X) || SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y))
+        b |= 1 << BTN_B;
+    for (int i = BTN_SELECT; i < BTN_COUNT; i++)
+        if (padmap[i] >= 0 && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)padmap[i])) b |= 1 << i;
     int x = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
     int y = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
     if (x < -STICK_DEAD) b |= 1 << BTN_LEFT;
@@ -93,7 +114,7 @@ static uint8_t read_pad(SDL_GameController *gc) {
     const Uint8 *ks = SDL_GetKeyboardState(NULL);
     uint8_t b = 0;
     for (int i = 0; i < BTN_COUNT; i++)
-        if (ks[SDL_GetScancodeFromKey(keymap[i])]) b |= 1 << i;
+        if (keymap[i] != SDLK_UNKNOWN && ks[SDL_GetScancodeFromKey(keymap[i])]) b |= 1 << i;
     /* the arrow keys always work as a second D-pad */
     if (ks[SDL_SCANCODE_UP]) b |= 1 << BTN_UP;
     if (ks[SDL_SCANCODE_DOWN]) b |= 1 << BTN_DOWN;
@@ -120,6 +141,22 @@ static void parse_setting(const char *k, const char *v) {
             else fprintf(stderr, "config: unknown key name '%s'\n", v);
             return;
         }
+    if (!SDL_strncasecmp(k, "pad_", 4) || !SDL_strncasecmp(k, "key_", 4)) {   /* gamepad buttons and hotkeys */
+        int pad = (k[0] | 32) == 'p';
+        int b = !SDL_strcasecmp(v, "none") ? -1 : SDL_GameControllerGetButtonFromString(v);
+        if (!PAD_FREE(b)) b = -1;                    /* only LB, RB, L3 and R3 can be assigned */
+        SDL_Keycode key = !SDL_strcasecmp(v, "none") ? SDLK_UNKNOWN : SDL_GetKeyFromName(v);
+        for (int i = 0; i < BTN_COUNT; i++)
+            if (pad && !SDL_strcasecmp(k + 4, btn_names[i])) return;   /* the NES buttons are fixed on a gamepad */
+        for (int i = 0; i < HK_COUNT; i++)
+            if (!SDL_strcasecmp(k + 4, hk_names[i]) && i != HK_PAUSE) {   /* pause is fixed: Esc / Guide */
+                if (pad) { if (HK_HAS_PAD(i)) hotpad[i] = b; }
+                else if (key != SDLK_UNKNOWN || !SDL_strcasecmp(v, "none")) hotkeys[i] = key;
+                return;
+            }
+        return;
+    }
+    if (!SDL_strcasecmp(k, "keys_version")) { keys_version = n; return; }
     if (!SDL_strcasecmp(k, "widescreen")) set.widescreen = n != 0;
     else if (!SDL_strcasecmp(k, "scale")) set.scale = clamp(n, 2, 4);
     else if (!SDL_strcasecmp(k, "fullscreen")) set.fullscreen = n != 0;
@@ -164,7 +201,15 @@ static void save_config(void) {
     if (!f) return;
     fprintf(f, "# Egg Island settings, rewritten by the launcher. Key names as SDL understands them "
                "(W, Return, Right Shift, Space, Left Ctrl, ...).\n");
-    for (int i = 0; i < BTN_COUNT; i++) fprintf(f, "%s=%s\n", btn_names[i], SDL_GetKeyName(keymap[i]));
+    fprintf(f, "keys_version=2\n");
+    for (int i = 0; i < BTN_COUNT; i++)
+        fprintf(f, "%s=%s\n", btn_names[i], keymap[i] == SDLK_UNKNOWN ? "none" : SDL_GetKeyName(keymap[i]));
+    fprintf(f, "# hotkeys (none = no binding); pause is always Esc / Guide; gamepad: LB RB L3 R3 only\n");
+    for (int i = 1; i < HK_COUNT; i++) {          /* not HK_PAUSE: fixed */
+        const char *b = hotpad[i] >= 0 ? SDL_GameControllerGetStringForButton((SDL_GameControllerButton)hotpad[i]) : NULL;
+        fprintf(f, "key_%s=%s\n", hk_names[i], hotkeys[i] == SDLK_UNKNOWN ? "none" : SDL_GetKeyName(hotkeys[i]));
+        if (HK_HAS_PAD(i)) fprintf(f, "pad_%s=%s\n", hk_names[i], b ? b : "none");
+    }
     fprintf(f, "widescreen=%d\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nsprite_flicker=%d\n",
             set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
             set.flicker);
@@ -247,6 +292,8 @@ static void refresh_state_info(void) {
     struct stat st;
     has_state = rom_ok && !stat(state_path, &st);
     if (has_state) strftime(state_time, sizeof state_time, "%d %b, %H:%M", localtime(&st.st_mtime));
+    has_session = rom_ok && !stat(session_path, &st);
+    if (has_session) strftime(session_time, sizeof session_time, "%d %b, %H:%M", localtime(&st.st_mtime));
 }
 
 static int try_rom(const char *path) {
@@ -265,6 +312,7 @@ static int try_rom(const char *path) {
     }
     snprintf(rom, sizeof rom, "%s", p);
     snprintf(state_path, sizeof state_path, "%s.state", rom);
+    snprintf(session_path, sizeof session_path, "%s.session", rom);
     rom_err[0] = 0;
     rom_ok = 1;
     rom_path_remember(ini_path, rom);
@@ -513,7 +561,22 @@ static void audio_stop(void) {
 enum { M_LAUNCHER, M_PLAY, M_PAUSE };
 static int mode, use_menu;
 
+/* The session: while a game runs, its state is written to <rom>.session every 10 s of play, on pause, when the
+ * window loses focus and when the program closes, so a crash, a killed window or a power cut can be resumed from
+ * the launcher. It is removed when the game is ended on purpose (Exit game) or a new one starts. */
+#define SESSION_FRAMES 600
+static int session_frames;
+static void session_save(void) {
+    if (rom_ok && (mode == M_PLAY || mode == M_PAUSE)) nes_save_state(&nes, session_path);
+    session_frames = 0;
+}
+static void session_drop(void) {
+    remove(session_path);
+    has_session = 0;
+}
+
 static void start_game(int from_state) {
+    session_drop();
     audio_stop();
     rewind_clear();
     nes_reset(&nes);
@@ -521,7 +584,16 @@ static void start_game(int from_state) {
     if (dbg) { fprintf(dbg, "START %s at frame %ld\n", from_state ? "from save state" : "new game", dbg_frame); fflush(dbg); }
     mode = M_PLAY;
 }
+static void resume_session(void) {
+    audio_stop();
+    rewind_clear();
+    nes_reset(&nes);
+    if (nes_load_state(&nes, session_path)) SDL_SetWindowTitle(win, "Egg Island - the session couldn't be read");
+    session_frames = 0;
+    mode = M_PLAY;
+}
 static void pause_game(void) {
+    session_save();
     if (dev) SDL_PauseAudioDevice(dev, 1);
     refresh_state_info();
     menu_open(1);
@@ -558,10 +630,11 @@ static int do_action(MenuAction a) {
     case MA_SAVE_STATE: save_state(); break;
     case MA_LOAD_STATE: if (load_state()) { audio_stop(); resume_game(); } break;
     case MA_RESET_GAME: start_game(0); break;
-    case MA_QUIT_TO_LAUNCHER: audio_stop(); menu_open(0); mode = M_LAUNCHER; break;
+    case MA_QUIT_TO_LAUNCHER: audio_stop(); rewind_clear(); session_drop(); menu_open(0); mode = M_LAUNCHER; refresh_state_info(); break;   /* Exit game */
+    case MA_RESUME_SESSION: if (rom_ok && has_session) resume_session(); break;
     case MA_SETTINGS: settings_changed(); break;
     case MA_KEYS: save_config(); break;
-    case MA_RESET_KEYS: memcpy(keymap, default_keymap, sizeof keymap); save_config(); break;
+    case MA_RESET_KEYS: default_bindings(); save_config(); break;
     case MA_RESET_SETTINGS: set = default_settings; settings_changed(); break;
     case MA_SEARCH_UPDATES: update_start(EGG_VERSION); break;
     case MA_INSTALL_UPDATE: update_install(); break;
@@ -578,7 +651,8 @@ static int rewinding;
 static int rewind_held(SDL_GameController *gc) {
     if (!set.rewind) return 0;
     const Uint8 *ks = SDL_GetKeyboardState(NULL);
-    return ks[SDL_SCANCODE_BACKSPACE] || (gc && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    if (hotkeys[HK_REWIND] != SDLK_UNKNOWN && ks[SDL_GetScancodeFromKey(hotkeys[HK_REWIND])]) return 1;
+    return gc && hotpad[HK_REWIND] >= 0 && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)hotpad[HK_REWIND]);
 }
 
 /* one shown frame while rewinding: go back, then run a silent frame with no input to draw the picture
@@ -601,26 +675,38 @@ static void rewind_frame(void) {
     nes_restore(&nes, here);
 }
 
-/* hotkeys while playing; returns 0 to quit */
-static int handle_key(SDL_Keycode key) {
-    switch (key) {
-    case SDLK_ESCAPE:
+/* a hotkey while playing (key or gamepad button); returns 0 to quit */
+static int do_hotkey(int hk) {
+    switch (hk) {
+    case HK_PAUSE:
         if (!use_menu) return 0;
         pause_game();
         break;
-    case SDLK_F2: nes_reset(&nes); rewind_clear(); break;
-    case SDLK_F5: save_state(); break;
-    case SDLK_F9: load_state(); break;
-    case SDLK_F7:
+    case HK_RESET: nes_reset(&nes); rewind_clear(); break;
+    case HK_SAVE: save_state(); break;
+    case HK_LOAD: load_state(); break;
+    case HK_FLICKER:
         if (set.widescreen) { SDL_SetWindowTitle(win, "Egg Island - sprite limit is always off in widescreen"); break; }
         set.flicker ^= 1;
         settings_changed();
         SDL_SetWindowTitle(win, set.flicker ? "Egg Island - sprite limit on (original)" : "Egg Island - sprite limit off");
         break;
-    case SDLK_F6: set.show_fps ^= 1; settings_changed(); break;
-    case SDLK_F8: set.widescreen ^= 1; settings_changed(); break;
-    case SDLK_F11: set.fullscreen ^= 1; settings_changed(); break;
+    case HK_FPS: set.show_fps ^= 1; settings_changed(); break;
+    case HK_WIDESCREEN: set.widescreen ^= 1; settings_changed(); break;
+    case HK_FULLSCREEN: set.fullscreen ^= 1; settings_changed(); break;
     }
+    return 1;
+}
+/* Esc always pauses, whatever the pause key is; rewind is held, not pressed */
+static int handle_key(SDL_Keycode key) {
+    if (key == SDLK_ESCAPE) return do_hotkey(HK_PAUSE);
+    for (int i = 0; i < HK_COUNT; i++)
+        if (i != HK_REWIND && i != HK_PAUSE && hotkeys[i] != SDLK_UNKNOWN && key == hotkeys[i]) return do_hotkey(i);
+    return 1;
+}
+static int handle_pad(int b) {
+    for (int i = 0; i < HK_COUNT; i++)
+        if (i != HK_REWIND && hotpad[i] >= 0 && b == hotpad[i]) return do_hotkey(i);
     return 1;
 }
 
@@ -657,8 +743,11 @@ int main(int argc, char **argv) {
     snprintf(base_dir, sizeof base_dir, "%s", base ? base : "");
     SDL_free(base);
     set = default_settings;
-    memcpy(keymap, default_keymap, sizeof keymap);
+    default_bindings();
     load_config();
+    if (keys_version < 2 && keymap[BTN_A] == SDLK_k && keymap[BTN_B] == SDLK_l) {   /* the old defaults: L jumps now */
+        keymap[BTN_A] = SDLK_l; keymap[BTN_B] = SDLK_k;
+    }
 #ifdef RECOMP
     cpu_run_until = run_recomp;
 #endif
@@ -714,10 +803,11 @@ int main(int argc, char **argv) {
     int running = 1;
     while (running) {
         MenuModel mm = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
-                         gc != NULL, EGG_VERSION, &set, keymap };
+                         gc != NULL, EGG_VERSION, &set, keymap, has_session, session_time, padmap, hotkeys, hotpad };
         SDL_Event e;
         while (running && SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
+            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) session_save();
             else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12 && dbg) debug_dump();
             else if (e.type == SDL_CONTROLLERDEVICEADDED && !gc) gc = SDL_GameControllerOpen(e.cdevice.which);
             else if (e.type == SDL_CONTROLLERDEVICEREMOVED && gc
@@ -730,10 +820,11 @@ int main(int argc, char **argv) {
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) running = handle_key(e.key.keysym.sym);
                 else if (e.type == SDL_CONTROLLERBUTTONDOWN && use_menu && gc) {
                     int b = e.cbutton.button;
-                    if (b == SDL_CONTROLLER_BUTTON_GUIDE
+                    if (b == SDL_CONTROLLER_BUTTON_GUIDE        /* always pause, whatever the bindings */
                         || (b == SDL_CONTROLLER_BUTTON_START && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK))
                         || (b == SDL_CONTROLLER_BUTTON_BACK && SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START)))
                         pause_game();
+                    else running = handle_pad(b);
                 }
             } else {
                 mm.paused = mode == M_PAUSE;
@@ -749,6 +840,7 @@ int main(int argc, char **argv) {
                 if (rewinding) { rewinding = 0; set_title(); }
                 nes.pad[0] = read_pad(gc);
                 nes_run_frame(&nes);
+                if (++session_frames >= SESSION_FRAMES) session_save();
                 if (set.rewind) rewind_push(&nes);
                 queue_audio();
             }
@@ -758,7 +850,7 @@ int main(int argc, char **argv) {
             debug_frame(ft0, ft1, (double)(SDL_GetPerformanceCounter() - t0) / freq, mode);
         } else {
             MenuModel m2 = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
-                             gc != NULL, EGG_VERSION, &set, keymap };
+                             gc != NULL, EGG_VERSION, &set, keymap, has_session, session_time, padmap, hotkeys, hotpad };
             SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
             MenuAction a = menu_draw(&m2, ren, mode == M_PAUSE ? tex : NULL, &src, &dst);
             SDL_RenderPresent(ren);
@@ -772,6 +864,7 @@ int main(int argc, char **argv) {
             if (next - t > 0.002) SDL_Delay(1);
         }
     }
+    session_save();                                  /* closed during a game: resume it next time */
     menu_quit();
     if (gc) SDL_GameControllerClose(gc);
     if (dev) SDL_CloseAudioDevice(dev);

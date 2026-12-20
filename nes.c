@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
+#ifdef _WIN32
+#include <io.h>
+__declspec(dllimport) int __stdcall MoveFileExA(const char *from, const char *to, unsigned long flags);
+#else
+#include <unistd.h>
+#endif
 
 const uint32_t nes_palette_rgb[64] = {
     0x545454,0x001E74,0x081090,0x300088,0x440064,0x5C0030,0x540400,0x3C1800,0x202A00,0x083A00,0x004000,0x003C00,0x00323C,0x000000,0x000000,0x000000,
@@ -413,14 +419,31 @@ void rom_path_remember(const char *ini, const char *rom) {
     if (f) { fprintf(f, "rom=%s\n", rom); fclose(f); }
 }
 
+/* Written to <path>.tmp, forced to the disk, then renamed over <path>: a crash or a power cut leaves either the
+ * old file or the new one, never a half-written one (the session file depends on this). */
 int nes_save_state(NES *n, const char *path) {
-    FILE *f = fopen(path, "wb");
+    char tmp[1200];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
     if (!f) return -1;
-    NES copy = *n;
+    static NES copy;
+    copy = *n;
     copy.prg = NULL; copy.chr = NULL; copy.apu.buf_len = 0;
     uint32_t magic = STATE_MAGIC, size = sizeof copy;
-    fwrite(&magic, 4, 1, f); fwrite(&size, 4, 1, f); fwrite(&copy, sizeof copy, 1, f);
-    fclose(f);
+    int ok = fwrite(&magic, 4, 1, f) == 1 && fwrite(&size, 4, 1, f) == 1 && fwrite(&copy, sizeof copy, 1, f) == 1
+             && fflush(f) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && fsync(fileno(f)) == 0;
+#endif
+    if (fclose(f) != 0) ok = 0;
+#ifdef _WIN32
+    ok = ok && MoveFileExA(tmp, path, 0x1 | 0x8);    /* MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH */
+#else
+    ok = ok && rename(tmp, path) == 0;
+#endif
+    if (!ok) { remove(tmp); return -1; }
     return 0;
 }
 /* Snapshots for rewind: the machine (without the APU's sample buffer) and the widescreen state, not the
