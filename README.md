@@ -47,8 +47,9 @@ The launcher and the Esc menu have the same tabs:
 | Tab | What's there |
 |---|---|
 | **General** | Widescreen, window size (2×/3×/4×/fullscreen), pixel scaling (sharp/stretch/smooth), VSync, sound, volume, sprite flicker |
-| **Gameplay** | Optional changes, all off by default: infinite energy, infinite lives, large inventory (up to 99 of each item and lives), start with 9 of each item, no slowdown (extra CPU time so busy scenes keep full speed; always on in widescreen) |
-| **Experimental** | **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
+| **Enhancements** | Optional changes, all off by default: infinite energy, infinite lives, large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
+| **Updates** | "Search updates" checks the latest GitHub release, asks, then downloads and installs it (settings and save states are kept) and offers a restart. |
+| **Fixes** | On by default: **No slowdown** (extra CPU time so busy scenes keep full speed) and **No sprite flicker** (no 8-sprites-per-line limit). Both are always on in widescreen. |
 | **Controls** | Key remapping and hotkeys |
 | **About** | Credits, licenses and the Ko-fi link |
 

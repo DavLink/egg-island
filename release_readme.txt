@@ -42,24 +42,38 @@ To change the keys, use the Controls tab in the launcher. Settings are saved
 in egg_island.cfg.
 
 
-GAMEPLAY OPTIONS
-----------------
-The launcher's Gameplay tab has optional changes to the game. They are all
+ENHANCEMENTS AND FIXES
+----------------------
+The launcher's Enhancements tab has optional changes to the game. They are all
 off by default, so the game plays as the original:
   Infinite energy    the time bars don't drain (hits still cost energy)
   Infinite lives     you never lose a life
   Large inventory    up to 99 of each item and lives instead of 9
   Start with 9       9 of each item on a new game and after a game over
 
-The Experimental tab has "Visit every stage": when the island map heads for
+It also has "Visit every stage": when the island map heads for
 the boss while other stages are left, the boss runs to another stage. You
 fight it on the last stage of each island, so one run plays all 80 stages.
 Keys that would warp you to another island give a 1-up instead.
 
-It also has "Skip the egg room": after a stage you go straight to the island
+And "Skip the egg room": after a stage you go straight to the island
 map, taking the egg you chose (1-8, or random). The eggs are shuffled each
 time, so you get that position's points or 1-up, and the egg still decides
 which way the map goes next.
+
+The Fixes tab lifts the NES's limits, and both are on by default:
+  No slowdown        extra CPU time, so busy scenes keep full speed
+  No sprite flicker  all sprites on every line (F7 switches it in game)
+Widescreen always uses both.
+
+
+UPDATES
+-------
+"Search updates" in the launcher checks for a newer version on GitHub. If it
+finds one, it asks before downloading anything, then installs it in the
+program's folder (your settings and save states are kept) and offers to
+restart. It uses curl and tar, which Windows 10 (1803 or newer) includes and
+most Linux systems have.
 
 
 TROUBLESHOOTING

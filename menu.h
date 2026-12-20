@@ -23,6 +23,7 @@ typedef struct {
     int no_slowdown;    /* gameplay: extra CPU time each frame, so busy scenes don't slow down (always on in widescreen) */
     int rewind;         /* hold Backspace / LB to go back up to 20 s */
     int show_fps;       /* frame counter in the corner while playing */
+    int lang;           /* launcher language: 0 English, 1 Spanish */
 } Settings;
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */
@@ -33,7 +34,8 @@ typedef enum {
     MA_RESUME, MA_SAVE_STATE, MA_LOAD_STATE, MA_RESET_GAME, MA_QUIT_TO_LAUNCHER, /* pause */
     MA_SETTINGS,        /* a setting in *set changed: apply and save it */
     MA_KEYS,            /* keymap changed: save it */
-    MA_RESET_KEYS, MA_RESET_SETTINGS
+    MA_RESET_KEYS, MA_RESET_SETTINGS,
+    MA_SEARCH_UPDATES, MA_INSTALL_UPDATE, MA_RESTART   /* launcher: self-update (update.c) */
 } MenuAction;
 
 typedef struct {
@@ -57,5 +59,6 @@ MenuAction menu_draw(MenuModel *m, SDL_Renderer *ren, SDL_Texture *frame, const 
 /* One line of text in a dark box at output pixel (x, y), over the game picture (the FPS counter). */
 void menu_draw_osd(SDL_Renderer *ren, int x, int y, const char *s);
 void menu_quit(void);
+void menu_window_icon(SDL_Window *win);   /* the egg logo as the window icon (no-op without the pictures) */
 
 #endif

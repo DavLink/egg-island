@@ -1,0 +1,2 @@
+/* Windows resources: the egg logo as the program icon (Explorer, taskbar, and SDL's window) */
+1 ICON "assets/egg.ico"

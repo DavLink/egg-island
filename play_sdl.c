@@ -10,7 +10,7 @@
  * the program's folder on Windows and ~/.local/share/EggIsland/ elsewhere (an AppImage or a system install
  * can't write next to the program). Lines:
  *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
- *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0
+ *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0  fix_slowdown=1
  * Hotkeys while playing: F5 save state, F9 load state, F6 FPS counter, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
  *   F2 reset, Esc pause menu. Arrows are always a second D-pad.
  * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
@@ -24,6 +24,7 @@
 #include <time.h>
 #include "nes.h"
 #include "menu.h"
+#include "update.h"
 #include "rewind.h"
 
 #ifndef EGG_VERSION
@@ -42,7 +43,7 @@ static SDL_AudioDeviceID dev;
 static int audio_started;
 
 /* the original 8-sprites-per-line flicker is off unless the player turns it on */
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0 };
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0 };  /* the fixes start on */
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static int rom_ok, has_state;
@@ -132,9 +133,11 @@ static void parse_setting(const char *k, const char *v) {
     else if (!SDL_strcasecmp(k, "start_with_9_items")) set.start_items = n != 0;
     else if (!SDL_strcasecmp(k, "visit_every_stage")) set.all_stages = n != 0;
     else if (!SDL_strcasecmp(k, "skip_egg_room")) set.skip_eggs = n != 0;
-    else if (!SDL_strcasecmp(k, "no_slowdown")) set.no_slowdown = n != 0;
+    else if (!SDL_strcasecmp(k, "fix_slowdown")) set.no_slowdown = n != 0;
+    else if (!SDL_strcasecmp(k, "no_slowdown")) {}  /* before the Fixes tab it was off by default: ignored, so it starts on */
     else if (!SDL_strcasecmp(k, "rewind")) set.rewind = n != 0;
     else if (!SDL_strcasecmp(k, "show_fps")) set.show_fps = n != 0;
+    else if (!SDL_strcasecmp(k, "language")) set.lang = !SDL_strcasecmp(v, "es");
     else if (!SDL_strcasecmp(k, "egg_choice")) set.egg_choice = n >= 1 && n <= 8 ? n - 1 : 8;   /* 1-8 or random */
     else if (!SDL_strcasecmp(k, "flicker")) {}      /* 1.0.x always saved flicker=1: ignored, so it starts off */
     else if (!SDL_strcasecmp(k, "filter")) {
@@ -166,10 +169,11 @@ static void save_config(void) {
             set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
             set.flicker);
     fprintf(f, "# gameplay options: they change the original game\ninfinite_energy=%d\ninfinite_lives=%d\n"
-               "large_inventory=%d\nstart_with_9_items=%d\nno_slowdown=%d\n", set.inf_energy, set.inf_lives,
-            set.big_inventory, set.start_items, set.no_slowdown);
-    fprintf(f, "rewind=%d\nshow_fps=%d\n", set.rewind, set.show_fps);
-    fprintf(f, "# experimental\nvisit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
+               "large_inventory=%d\nstart_with_9_items=%d\n", set.inf_energy, set.inf_lives,
+            set.big_inventory, set.start_items);
+    fprintf(f, "# fixes for the NES's limits (on by default)\nfix_slowdown=%d\n", set.no_slowdown);
+    fprintf(f, "rewind=%d\nshow_fps=%d\nlanguage=%s\n", set.rewind, set.show_fps, set.lang ? "es" : "en");
+    fprintf(f, "visit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
     if (set.egg_choice < 8) fprintf(f, "egg_choice=%d\n", set.egg_choice + 1);
     else fprintf(f, "egg_choice=random\n");
     fclose(f);
@@ -559,6 +563,9 @@ static int do_action(MenuAction a) {
     case MA_KEYS: save_config(); break;
     case MA_RESET_KEYS: memcpy(keymap, default_keymap, sizeof keymap); save_config(); break;
     case MA_RESET_SETTINGS: set = default_settings; settings_changed(); break;
+    case MA_SEARCH_UPDATES: update_start(EGG_VERSION); break;
+    case MA_INSTALL_UPDATE: update_install(); break;
+    case MA_RESTART: if (update_restart()) return 0; break;
     }
     return 1;
 }
@@ -677,7 +684,9 @@ int main(int argc, char **argv) {
     set_title();
 
     if (debug) debug_open(base_dir);
+    update_cleanup();
     use_menu = menu_init(ren);
+    menu_window_icon(win);
     if (use_menu) {
         if (rom[0] || rom_path_recall(ini_path, rom, sizeof rom)) {
             char p[1024];
