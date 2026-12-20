@@ -34,12 +34,6 @@ optimm  A B8B6 opt_big_inventory ? 0x64 : 0x0A   # CMP #$0A
 optimm  A B8BA opt_big_inventory ? 0x63 : 0x09   # LDA #$09
 optimm  A BB25 opt_big_inventory ? 0x63 : 0x09   # CMP #$09 (hammer pickup)
 optjump A B8D3 opt_TwoDigitCount             # item list: count field redrawn so 10+ fits (two digits)
-# large inventory also lets lives go up to 99
-optimm  E D016 opt_big_inventory ? 0x63 : 0x09   # CMP #$09 (extra-life routine $D013)
-optimm  C AC0D opt_big_inventory ? 0x63 : 0x09   # CMP #$09 (1-up pickup)
-optimm  B B3DB opt_big_inventory ? 0x63 : 0x09   # CMP #$09 (bonus game: offer a life while under the cap)
-optjump E CF5E opt_LivesHud                  # stage HUD lives: two digits from 10
-optjump A B81E opt_LivesHud                  # island map lives: two digits from 10
 # start with 9 of each item: on a new game, and after a game over (both clear the counters)
 optjump A A836 opt_NewGameItems             # after the new-game reset STA $07C8..$07CC
 optjump A AB04 opt_ResetItems               # game-over reset routine: fill instead of clear, then RTS

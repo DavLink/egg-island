@@ -180,10 +180,7 @@ static void repair_edges(NES *n, uint32_t *row, int line, int margin, int dx, in
     int fx = n->line_scroll_x[line] & 7;
     /* any area where the camera has moved vertically (many stages do without the vertical-area flag) */
     int vertical = R[RAM_AREA_TYPE] == 1 || n->ws_vscroll;
-    /* boss arenas: the boss is drawn into the nametable, not the map, and can sit in the top rows (island 7's
-     * scorpion on its top platform), so the map would paint over it */
-    int boss = R[RAM_AREA] >= FIRST_BOSS_AREA && R[RAM_AREA] <= LAST_BOSS_AREA;
-    int edge_rows = vertical && !boss && (line < 40 || line >= 216);
+    int edge_rows = vertical && (line < 40 || line >= 216);
     for (int x = 0; x < 256; x++) {
         /* the leftmost tile column: scrolling left, the PPU shows the column the game is about to rewrite (a stale
          * 1-8 pixel strip, hidden by the TV's overscan on a console but right next to the left margin here), and
@@ -298,9 +295,6 @@ static void draw_tile8(NES *n, uint32_t *out, int w, int margin, int sx, int sy,
              * sprite cannot be placed there, so the game drops it whole) and the left 8 pixels when the PPU
              * blanks them */
             if (px >= 0 && px < 256 && !(sx < 0) && !(px < 8 && clip_left)) continue;
-            /* a margin the camera keeps locked (boss arenas, section ends) is a wall the player can't pass: it stays
-             * black, so objects leaving through it vanish at the edge as on the console */
-            if ((px < 0 && n->ws_lock_left) || (px >= 256 && n->ws_lock_right)) continue;
             int ix = px + margin;
             if (ix < 0 || ix >= w) continue;
             int bit = (attr & 0x40) ? c : 7 - c;
@@ -390,8 +384,7 @@ static void update_scroll_locks(NES *n, const uint8_t *s, uint16_t cam) {
     int sections = n->ws_sec_valid && n->ws_sec_area == s[RAM_AREA];
     n->ws_lock_left = (s[RAM_CAM_LOCK] & (sections ? 0x08 : 0x0A)) || (n->ws_lock_left && !moved);
     n->ws_lock_right = (s[RAM_CAM_LOCK] & 0x05) || (n->ws_lock_right && !moved);
-    /* kept through the fade out of a level, or a locked margin fills with the map (boss arena floor) */
-    if (s[RAM_STATE] != STATE_PLAY && s[RAM_STATE] != STATE_FADE) n->ws_lock_left = n->ws_lock_right = 0;
+    if (s[RAM_STATE] != STATE_PLAY) n->ws_lock_left = n->ws_lock_right = 0;
     n->ws_lock_cam = cam;
 }
 

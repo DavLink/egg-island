@@ -2,9 +2,8 @@
  *
  * The layout is designed at 960x640 "design pixels" and scaled to fit the window. Shapes are drawn with
  * SDL_RenderGeometry (rounded rectangles with vertical gradients), text with glyph atlases that Windows GDI
- * renders from Segoe UI at the current scale. On other platforms stb_truetype renders them from the fonts that
- * build.py embeds (gen/font_data.c: Noto Sans, with DejaVu Sans for the arrows); a build without them has no
- * text, so menu_init() fails and the front end keeps its plain behaviour (no launcher, Esc quits).
+ * renders from Segoe UI at the current scale. Without GDI (other platforms) menu_init() fails and the front end
+ * keeps its plain behaviour (no launcher, Esc quits).
  *
  * Input is immediate mode: every clickable thing is a "widget" numbered in drawing order. The mouse clicks
  * widgets; the keyboard and gamepad move a focus ring through them (arrows / D-pad, Enter / A to activate,
@@ -15,14 +14,6 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
-#elif defined(EGG_FONTS)
-#include <stdlib.h>
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "stb_truetype.h"
-#pragma GCC diagnostic pop
 #endif
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -170,7 +161,7 @@ static void line(float x1, float y1, float x2, float y2, float t, uint32_t c) {
 }
 static void hline(float x, float y, float w, uint32_t c) { fill_px(px_x(x), px_y(y), w * S, S < 1 ? 1 : S, c, c); }
 
-/* ---- text: glyph atlases (GDI or stb_truetype) --------------------------------------------------------- */
+/* ---- text: glyph atlases rendered by GDI --------------------------------------------------------------- */
 
 static const unsigned short extra_cp[] = { 0xD7, 0xB7, 0x2026, 0x2190, 0x2191, 0x2192, 0x2193, 0x203A, 0x2014 };
 #define NASCII 95                                    /* ' ' .. '~' */
@@ -254,97 +245,6 @@ static int build_font(Font *f, int px, int bold) {
     SelectObject(dc, old_font);
     DeleteObject(hf);
     DeleteDC(dc);
-    return ok;
-}
-#elif defined(EGG_FONTS)
-/* embedded by build.py (gen/font_data.c) */
-extern const unsigned char egg_font_regular[], egg_font_bold[], egg_font_fallback[];
-
-static stbtt_fontinfo tt_face[3];                    /* regular, bold, fallback for missing glyphs */
-static int tt_state;                                 /* 0 not loaded, 1 ok, -1 failed */
-
-static int tt_load(void) {
-    if (!tt_state) {
-        const unsigned char *data[3] = { egg_font_regular, egg_font_bold, egg_font_fallback };
-        tt_state = 1;
-        for (int i = 0; i < 3; i++)
-            if (!stbtt_InitFont(&tt_face[i], data[i], stbtt_GetFontOffsetForIndex(data[i], 0))) tt_state = -1;
-    }
-    return tt_state > 0;
-}
-
-/* the face that has the codepoint (the main one, else the fallback) and its glyph index */
-static stbtt_fontinfo *tt_glyph(int bold, int cp, int *gi) {
-    stbtt_fontinfo *face0 = &tt_face[bold ? 1 : 0];
-    *gi = stbtt_FindGlyphIndex(face0, cp);
-    if (*gi) return face0;
-    *gi = stbtt_FindGlyphIndex(&tt_face[2], cp);
-    return &tt_face[2];
-}
-
-static int build_font(Font *f, int px, int bold) {
-    if (!tt_load()) return 0;
-    /* like CreateFontW(-px): px is the em height; the line box is ascent + descent of the main face */
-    stbtt_fontinfo *face0 = &tt_face[bold ? 1 : 0];
-    float sc = stbtt_ScaleForMappingEmToPixels(face0, (float)px);
-    int asc, desc, gap;
-    stbtt_GetFontVMetrics(face0, &asc, &desc, &gap);
-    int base = (int)ceilf(asc * sc), lh = base + (int)ceilf(-desc * sc);
-    int pad = 2 + px / 8, aw = 1024, x = 0, y = 0;
-    for (int i = 0; i < NGLYPH; i++) {
-        int gi, adv, lsb;
-        stbtt_fontinfo *face = tt_glyph(bold, glyph_cp(i), &gi);
-        float gs = face == face0 ? sc : stbtt_ScaleForMappingEmToPixels(face, (float)px);
-        stbtt_GetGlyphHMetrics(face, gi, &adv, &lsb);
-        int a = (int)lroundf(adv * gs), cw = a + 2 * pad;
-        if (x + cw > aw) { x = 0; y += lh + 2; }
-        f->g[i] = (Glyph){ (short)x, (short)y, (short)cw, (short)lh, (short)a };
-        x += cw + 1;
-    }
-    int ah = y + lh + 2;
-    uint32_t *bits = calloc((size_t)aw * ah, 4);
-    unsigned char *cov = malloc((size_t)aw * ah);
-    int ok = 0;
-    if (bits && cov) {
-        memset(cov, 0, (size_t)aw * ah);
-        for (int i = 0; i < NGLYPH; i++) {
-            int gi, x0, y0, x1, y1;
-            stbtt_fontinfo *face = tt_glyph(bold, glyph_cp(i), &gi);
-            float gs = face == face0 ? sc : stbtt_ScaleForMappingEmToPixels(face, (float)px);
-            if (!gi && glyph_cp(i) != ' ') continue;
-            stbtt_GetGlyphBitmapBox(face, gi, gs, gs, &x0, &y0, &x1, &y1);
-            Glyph *g = &f->g[i];
-            int ox = g->x + pad + x0, oy = g->y + base + y0;
-            /* keep the bitmap inside the glyph's cell */
-            int cx0 = g->x, cy0 = g->y, cx1 = g->x + g->w, cy1 = g->y + g->h;
-            int bw = x1 - x0, bh = y1 - y0;
-            if (bw <= 0 || bh <= 0) continue;
-            unsigned char *tmp = malloc((size_t)bw * bh);
-            if (!tmp) continue;
-            stbtt_MakeGlyphBitmap(face, tmp, bw, bh, bw, gs, gs, gi);
-            for (int r = 0; r < bh; r++) {
-                int yy = oy + r;
-                if (yy < cy0 || yy >= cy1) continue;
-                for (int c = 0; c < bw; c++) {
-                    int xx = ox + c;
-                    if (xx < cx0 || xx >= cx1) continue;
-                    unsigned char v = tmp[r * bw + c];
-                    if (v > cov[yy * aw + xx]) cov[yy * aw + xx] = v;
-                }
-            }
-            free(tmp);
-        }
-        for (int i = 0; i < aw * ah; i++) bits[i] = ((uint32_t)cov[i] << 24) | 0xFFFFFF;  /* white, coverage = alpha */
-        f->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, aw, ah);
-        if (f->tex) {
-            SDL_UpdateTexture(f->tex, NULL, bits, aw * 4);
-            SDL_SetTextureBlendMode(f->tex, SDL_BLENDMODE_BLEND);
-            f->px = px; f->bold = bold; f->pad = pad; f->h = lh;
-            ok = 1;
-        }
-    }
-    free(bits);
-    free(cov);
     return ok;
 }
 #else
@@ -882,9 +782,6 @@ static MenuAction tab_qol(MenuModel *m) {
         int shown = 0;
         toggle_row(&y, "Original sprite flicker", "always off in widescreen", &shown, 0, 0);
     } else ch |= toggle_row(&y, "Original sprite flicker", "F7 \xC2\xB7 8 sprites per line, as on the NES", &s->flicker, 1, 0);
-    y += 10;
-    section(&y, "Play");
-    ch |= toggle_row(&y, "Rewind", "hold Backspace or LB \xC2\xB7 up to 20 s", &s->rewind, 1, 0);
     return ch ? MA_SETTINGS : MA_NONE;
 }
 
@@ -915,14 +812,8 @@ static MenuAction tab_gameplay(MenuModel *m) {
     ch |= option_row(&y, "Infinite lives", NULL, &s->inf_lives, 0);
     y += 10;
     section(&y, "Items");
-    ch |= option_row(&y, "Large inventory", "items and lives up to 99", &s->big_inventory, 1);
+    ch |= option_row(&y, "Large inventory", "up to 99 of each", &s->big_inventory, 1);
     ch |= option_row(&y, "Start with 9 of each item", NULL, &s->start_items, 0);
-    y += 10;
-    section(&y, "Speed");
-    if (s->widescreen) {                               /* widescreen already runs the extra CPU time */
-        int shown = 1;
-        toggle_row(&y, "No slowdown", "always on in widescreen", &shown, 0, 0);
-    } else ch |= option_row(&y, "No slowdown", "busy scenes keep full speed", &s->no_slowdown, 0);
     return ch ? MA_SETTINGS : MA_NONE;
 }
 
@@ -965,10 +856,9 @@ static MenuAction tab_controls(MenuModel *m) {
     static const char *const pad[MENU_BTN_COUNT] = { "A / B", "X / Y", "Back", "Start",
                                                      "D-pad \xE2\x86\x91", "D-pad \xE2\x86\x93",
                                                      "D-pad \xE2\x86\x90", "D-pad \xE2\x86\x92" };
-    static const char *const hot[8][2] = { { "Pause menu", "Esc" }, { "Save state", "F5" }, { "Load state", "F9" },
+    static const char *const hot[7][2] = { { "Pause menu", "Esc" }, { "Save state", "F5" }, { "Load state", "F9" },
                                            { "Widescreen", "F8" }, { "Sprite flicker", "F7" },
-                                           { "Fullscreen", "F11" }, { "Reset", "F2" },
-                                           { "Rewind (hold)", "Bksp" } };
+                                           { "Fullscreen", "F11" }, { "Reset", "F2" } };
     MenuAction act = MA_NONE;
     float y = RIGHT.y + 58, aside_w = 172, gx = CX;
     y += paragraph(CX, y, CW - aside_w - 20, 13, C_BODY, "Click a slot, then press the key. Esc cancels. "
@@ -1001,11 +891,11 @@ static MenuAction tab_controls(MenuModel *m) {
     Box rd = { gx, y + 10, text_w(13, 0, "Restore defaults") + 32, 32 };
     if (button(rd, ST_PLAIN, "Restore defaults", 13, 0, NULL, IC_NONE)) { act = MA_RESET_KEYS; ui.listen = -1; }
 
-    Box a = { CX + CW - aside_w, top, aside_w, 32 + 8 * 28 };
+    Box a = { CX + CW - aside_w, top, aside_w, 32 + 7 * 28 };
     fill_rr(a, 8, 0x8CFFFFFF, 0x8CFFFFFF);
     stroke_rr(a, 8, 1, 0xFFB8CBDD);
     label(a.x + 12, a.y + 16, 13, 1, C_HEAD, "Hotkeys", 0);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 7; i++) {
         float ry = a.y + 32 + i * 28 + 13;
         label(a.x + 12, ry, 13, 0, C_BODY, hot[i][0], 0);
         float kw = text_w(11, 1, hot[i][1]) + 12;

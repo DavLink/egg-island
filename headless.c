@@ -13,7 +13,7 @@
  *   -w PATH        write the audio to a WAV file
  *   -W M           widescreen with M-pixel margins (wide screenshots + self-check)
  *   -X PX          widescreen spawn distance                  -O LINES    overclock (extra CPU lines/frame)
- *   -G LIST        gameplay options: any of energy,lives,items,start9 (infinite energy / lives, items and lives
+ *   -G LIST        gameplay options: any of energy,lives,items,start9 (infinite energy / lives, inventory
  *                  up to 99, start with 9 of each item); experimental: allstages (visit every stage), skipeggs + egg=1..8|r (skip the egg room)
  * Debugging variables: OBJ_LOG, RAM_WATCH=B2,610, OAM_DUMP=frame|list|from-to, WS_OLD, WS_COLSTATS, NMI_TRACE_ALL,
  * NMI_DUMP/NMI_DUMP_FILE, TRACE_ROUTINE=addr, FALLBACK_LOG=path (recompiled core). */
@@ -253,7 +253,6 @@ int main(int argc, char **argv) {
     static Options opt;
     parse_args(&opt, argc, argv);
     if (opt.inputs && load_inputs(opt.inputs)) return 1;
-    if (getenv("NO_FLICKER") && atoi(getenv("NO_FLICKER"))) n->opt_no_sprite_limit = 1;   /* as the game ships */
 #ifdef RECOMP
     cpu_run_until = cpu_run_until_recomp;
 #endif
