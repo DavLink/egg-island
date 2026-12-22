@@ -8,9 +8,9 @@
     "region": "USA"
   },
   "status": "complete",
-  "targets": ["Windows", "Linux"],
-  "toolchain": "Unspecified",
-  "approach": "Custom static recompilation developed with Clauda and Opencode",
+  "targets": ["Windows", "Linux", "macOS"],
+  "toolchain": "Python (recomp.py) emitting C, built with zig cc / clang; SDL2",
+  "approach": "Custom static recompilation developed with Claude and Opencode",
   "maintainers": [
     {
       "name": "DavLink",
@@ -27,7 +27,7 @@
       "url": "https://github.com/DavLink/egg-island/releases"
     }
   ],
-  "notes": "Additional content is planned",
+  "notes": "Optional widescreen (384x240), save states, rewind, remappable controls and gameplay enhancements. Additional content is planned.",
   "tags": [
     "Platformer"
   ]
