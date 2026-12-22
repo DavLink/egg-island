@@ -1,0 +1,30 @@
+# Builds the macOS download (EggIsland.app, arm64 + x86_64, in a zip) with mac/build_release.sh
+# and attaches it to the GitHub release. No ROM is involved.
+name: macOS release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the v (e.g. 1.0.3)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install librsvg
+      - name: Build
+        run: |
+          V="${{ inputs.version }}"
+          [ -n "$V" ] || V="${GITHUB_REF_NAME#v}"
+          echo "V=$V" >> "$GITHUB_ENV"
+          bash mac/build_release.sh "$V"
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$V" dist/EggIsland-$V-macos.zip --clobber
