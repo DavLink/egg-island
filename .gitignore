@@ -5,6 +5,8 @@
 *.ips
 *.bps
 *.state
+*.session
+*.tmp
 gen/
 build/
 out/
