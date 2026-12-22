@@ -8,7 +8,7 @@
 # The functions are in ws_hooks.c. With widescreen off every expression evaluates to the original operand.
 
 hook   F E68B ws_DrawHook          # sprite builder: record objects as drawn
-hook   B AAB4 ws_SectionHook       # camera section rule
+wsjump B AAB4 ws_SectionLock       # camera section rule: the wall moved back by the margin
 
 # spawner: spawn column 32 px (+ widescreen extra) beyond the screen edge
 wshook E D975 ws_SpawnSweep

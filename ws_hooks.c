@@ -20,9 +20,20 @@ int ws_spawn_cur;   /* extra spawn distance used by the overridden spawn-column 
 
 /* $E68B DrawObjectMetasprite, X = object slot: remember the object exactly as the game turns it into sprites
  * (the game moves objects for the scroll after drawing them, so RAM at the OAM DMA is a pixel or two off) */
+/* the energy meter (object slot 1) is part of the HUD: the OAM entries it got, as 17 + the sprite count $0D */
+int ws_meter_from = -1, ws_meter_to = -1;              /* of the sprites on screen */
+static int meter_from = -1, meter_to = -1, meter_open;  /* being built */
+void ws_meter_dma(NES *n) {                             /* at the OAM DMA: the built sprites go on screen */
+    if (meter_open) { meter_to = 17 + n->ram[0x0D]; meter_open = 0; }
+    ws_meter_from = meter_from; ws_meter_to = meter_to;
+    meter_from = meter_to = -1;
+}
+
 void ws_DrawHook(NES *n) {
     if (!n->ws_margin || n->is_shadow) return;
     int s = n->x & 15;
+    if (meter_open) { meter_to = 17 + n->ram[0x0D]; meter_open = 0; }
+    if (s == 1) { meter_from = 17 + n->ram[0x0D]; meter_open = 1; }
     struct WsObj *o = &n->ws_obj_build[s];
     o->x = (int16_t)obj_x(n->ram, s);
     o->y = n->ram[OBJ_Y_LO + s];
@@ -32,15 +43,36 @@ void ws_DrawHook(NES *n) {
     o->drawn = 1;
 }
 
-/* bank B $AAB4: the camera may not scroll back past the start of a section, a screen where
- * (screen & mask) == value (it locks there with $C0 bit 1). Remember the rule so widescreen can black out
- * everything behind the section start as the camera approaches it. */
-void ws_SectionHook(NES *n) {
-    if (!n->ws_margin || n->is_shadow) return;
-    n->ws_sec_mask = n->ram[0x00];          /* the rule is in the routine's scratch bytes $00/$01 */
-    n->ws_sec_val = n->ram[0x01];
-    n->ws_sec_area = n->ram[RAM_AREA];
-    n->ws_sec_valid = 1;
+/* bank B $AAB4: the camera can't scroll back past a section start (screen hi & $00 == $01, lo < 8: lock bit 1
+ * of $C0). Widescreen applies the test to cam + margin, so the camera can go back as far as the left margin
+ * showed and that scenery is reachable instead of an invisible wall. The rule is also remembered so widescreen
+ * can black out what lies behind the moved wall (update_section_edge). (The player can't simply walk into the
+ * margin: the game keeps its screen X in 0-255 and a high byte $0590 != 0 means off screen.) */
+int ws_sec_armed = -1;          /* section start (screen) the camera has reached in this area: the wall */
+uint16_t ws_SectionLock(NES *n) {
+    if (!n->ws_margin) return 0;
+    uint8_t mask = n->ram[0x00], val = n->ram[0x01];   /* the rule is in the routine's scratch bytes $00/$01 */
+    uint16_t cam = ram_cam_x(n->ram);
+    static uint16_t last_cam;
+    int jumped = cam > last_cam ? cam - last_cam > 64 : last_cam - cam > 64;   /* a loaded state, a door */
+    int fresh = !n->ws_sec_valid || n->ws_sec_area != n->ram[RAM_AREA] || jumped;
+    /* not known yet (the wall isn't in a save state): the camera may be up to the margin behind the wall it had
+     * passed, as it can be in play, so that wall counts */
+    int k = (cam + (fresh || ws_sec_armed < 0 ? n->ws_margin : 0)) >> 8;
+    while (k > 0 && (k & mask) != val) k--;            /* the section the camera is in */
+    if (!n->is_shadow) {
+        last_cam = cam;
+        if (fresh) ws_sec_armed = -1;
+        n->ws_sec_mask = mask; n->ws_sec_val = val;
+        n->ws_sec_area = n->ram[RAM_AREA];
+        n->ws_sec_valid = 1;
+        /* the wall is armed once the camera got past the section start, as in the game; what was on view then
+         * stays reachable, and what lies further back was never on view (it slides in black) */
+        if ((k & mask) == val && k > ws_sec_armed) ws_sec_armed = k;
+    }
+    n->ram[RAM_CAM_LOCK] &= 0xFC;
+    if (ws_sec_armed > 0 && (int32_t)cam < ws_sec_armed * 256 - n->ws_margin + 8) n->ram[RAM_CAM_LOCK] |= 0x02;
+    return 0xAACE;                                      /* its RTS */
 }
 
 /* bank E $D975 ObjectSpawner entry. The spawn column is ws_spawn_extra further out (immediate overrides).

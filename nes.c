@@ -163,6 +163,8 @@ static void apu_register_write(NES *n, uint16_t addr, uint8_t v) {
     if (trace) fprintf(stderr, "apu %llu %04X=%02X\n", (unsigned long long)n->cycles, addr, v);
 }
 
+uint8_t ppu_line_oam[256];   /* widescreen: OAM index of each sprite pixel of the line just rendered, 0xFF none */
+
 void nes_write(NES *n, uint16_t addr, uint8_t v) {
     if (addr < 0x2000) { n->ram[addr & 0x7FF] = v; return; }
     if (addr < 0x4000) {
@@ -244,7 +246,7 @@ void ppu_render_line(NES *n, int line) {
         if (!(n->ppumask & 0x02)) for (int i = 0; i < 8; i++) bg[i] = 0;
     }
     /* sprites */
-    uint8_t sp[256], sppal[256], spbehind[256], sp0[256];
+    uint8_t sp[256], sppal[256], spbehind[256], sp0[256], spi[256];
     memset(sp, 0, sizeof sp); memset(sp0, 0, sizeof sp0);
     if (show_sp) {
         int h = (n->ppuctrl & 0x20) ? 16 : 8, count = 0;
@@ -266,7 +268,7 @@ void ppu_render_line(NES *n, int line) {
                 if (px > 255 || !c) continue;
                 if (i == 0) sp0[px] = 1;
                 if (sp[px]) continue;                        /* lower OAM index wins */
-                sp[px] = c; sppal[px] = attr & 3; spbehind[px] = (attr >> 5) & 1;
+                sp[px] = c; sppal[px] = attr & 3; spbehind[px] = (attr >> 5) & 1; spi[px] = (uint8_t)i;
             }
         }
         if (!(n->ppumask & 0x04)) for (int i = 0; i < 8; i++) sp[i] = sp0[i] = 0;
@@ -277,6 +279,7 @@ void ppu_render_line(NES *n, int line) {
         int b = bg[x], s = sp[x];
         if (s && b && sp0[x] && x != 255 && show_bg && show_sp) n->ppustatus |= 0x40;
         n->line_sprite[x] = s && (!b || !spbehind[x]);
+        ppu_line_oam[x] = n->line_sprite[x] ? spi[x] : 0xFF;
         if (s && (!b || !spbehind[x])) color = ppu_read(n, 0x3F10 + sppal[x] * 4 + s);
         else if (b) color = ppu_read(n, 0x3F00 + bgpal[x] * 4 + b);
         out[x] = nes_palette_rgb[color & 0x3F];

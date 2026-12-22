@@ -31,6 +31,13 @@ Download `EggIsland-<version>-linux-x64.AppImage` (one file: `chmod +x` it and r
 - Choose the ROM with **Choose…** (needs `zenity` or `kdialog`), by dropping it on the window, or with `./EggIsland path/to/rom.nes`.
 - Settings are saved in `~/.local/share/EggIsland/`.
 
+### macOS
+
+Download `EggIsland-<version>-macos.zip`, unzip it and move **EggIsland.app** wherever you like. It runs on Apple Silicon and Intel Macs with macOS 10.13 or newer; nothing needs to be installed.
+
+- The app is not signed by Apple, so the first time macOS blocks it: press Done, open **System Settings > Privacy & Security** and press **Open Anyway**. Or, in Terminal: `xattr -dr com.apple.quarantine /path/to/EggIsland.app`
+- Settings are saved in `~/Library/Application Support/EggIsland/`. Updates from inside the app aren't available on macOS yet.
+
 ## Features
 
 - **Faithful.** Gameplay is checked against a reference NES interpreter at every frame checkpoint. With the extras off, the game runs exactly as on the console.

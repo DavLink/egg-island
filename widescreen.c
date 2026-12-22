@@ -106,8 +106,12 @@ static int nt_y(NES *n) {                                /* PPU vertical positio
     return ((n->v >> 5) & 31) * 8 + ((n->v >> 12) & 7) + ((n->v & 0x800) ? 240 : 0);
 }
 
+/* Boss arenas are shown as on the NES: the picture in the middle, black margins, the original spawn distance. */
+static int boss_arena(const uint8_t *r) { return r[RAM_AREA] >= FIRST_BOSS_AREA && r[RAM_AREA] <= LAST_BOSS_AREA; }
+
 static int in_stage(NES *n) {                            /* gameplay with a level loaded */
     if (!R) R = n->ram;
+    if (boss_arena(R)) return 0;
     /* also during the fade out of / back into the same level, e.g. after the player dies */
     int level = R[RAM_STATE] == STATE_PLAY
              || (R[RAM_STATE] == STATE_FADE && n->ws_level_ok && R[RAM_AREA] == n->ws_level_area);
@@ -116,7 +120,7 @@ static int in_stage(NES *n) {                            /* gameplay with a leve
 
 /* Fading out of the level the margins were drawn for (see frozen[]). */
 static int leaving_level(NES *n) {
-    return !in_stage(n) && R[RAM_STATE] == STATE_FADE && n->ws_level_ok && (n->ppumask & 0x08)
+    return !in_stage(n) && !boss_arena(R) && R[RAM_STATE] == STATE_FADE && n->ws_level_ok && (n->ppumask & 0x08)
         && n->ws_margin <= 128;
 }
 
@@ -152,6 +156,80 @@ static void draw_frozen_line(NES *n, uint32_t *row, int line, int margin) {
         uint8_t e = frozen_mid[line][x];
         if (e != NO_ENTRY && !n->line_sprite[x]) row[margin + x] = pal_rgb(n, e);
     }
+}
+
+extern int ws_sec_armed;                               /* ws_hooks.c: the section wall the camera reached */
+extern int ws_meter_from, ws_meter_to;                 /* ws_hooks.c: OAM entries of the energy meter */
+void ws_meter_dma(NES *n);
+
+/* View shift at a section wall: what lies behind the wall is black (the player can't go there), so instead of
+ * showing it the whole wide picture slides left by up to the margin and the right margin shows that much more
+ * of the map. The HUD (software sprites in OAM 1-16 and the energy meter) stays where it is. */
+static int view_d;                                     /* of the frame being drawn (objects use it) */
+static int32_t view_edge = -1000000;                   /* map X the view must not go left of (0 = no shift) */
+static int view_on;
+static int spawn_enabled;                              /* widescreen gameplay patches wanted (ws_enable / -X) */
+static int16_t frozen_d[240];                          /* the shift of each line as last drawn in the level */
+
+/* the shift for a line: from the scroll the PPU really used on it (cam + dx), so the picture can't jump by the
+ * pixel or two the PPU lags behind the camera when it stops */
+static int line_shift(NES *n, int cam, int dx, int margin) {
+    int v = cam + dx, bl = 0, br = 0;                  /* black on the left / right of the view */
+    /* behind a section wall, up to 8 px more than the margin: the camera halts anywhere in the 8 px before the
+     * nominal wall, and the picture must not follow that last step (the NES picture's left 1-7 px go) */
+    if (view_on) bl = view_edge - (v - margin);
+    if (margin - v > bl) bl = margin - v;               /* left of the level start */
+    if (n->ws_lock_left) bl = margin;
+    int endx = (R[RAM_MAP_W] + 1) * 256;                /* right of the level end, or a camera locked on the right */
+    br = v + 256 + margin - endx;
+    if (n->ws_lock_right) br = margin;
+    if (bl < 0) bl = 0;
+    if (bl > margin + 8) bl = margin + 8;
+    if (br < 0) br = 0;
+    if (br > margin) br = margin;
+    /* > 0 slides the picture left, < 0 right; black on both sides (one-screen rooms) cancels out, and as the black
+     * grows on one side while the other is black (a boss arena scrolling to its locked end) it eases to 0 */
+    return bl - br;
+}
+
+static int hud_sprite(uint8_t i) {
+    return i != 0xFF && ((i >= 1 && i <= 16) || (i >= ws_meter_from && i < ws_meter_to));
+}
+
+static uint8_t frozen_fill[240][136];                  /* palette entries of the columns shift_line filled in */
+
+/* leaving: fading out of the level, the filled-in columns come from frozen_fill instead of the map */
+static void shift_line(NES *n, uint32_t *row, int line, int margin, int pf, int dx, int dy, int d, int leaving) {
+    int w = 256 + 2 * margin;
+    uint32_t hud[256];
+    uint8_t is_hud[256];
+    for (int x = 0; x < 256; x++) {                    /* the HUD out, the background (map) in its place */
+        is_hud[x] = n->line_sprite[x] && hud_sprite(ppu_line_oam[x]);
+        if (!is_hud[x]) continue;
+        hud[x] = row[margin + x];
+        int e = pf ? map_pal(n, x + dx, line + dy) : -1;
+        /* no map (fading out of the level): the pixel beside it, as the HUD sits on open sky */
+        row[margin + x] = e >= 0 ? pal_rgb(n, e) : row[margin + x - 1];
+    }
+    if (d > 0) {
+        memmove(row, row + d, (size_t)(w - d) * sizeof *row);
+        for (int i = 0; i < d; i++) {                  /* the map further right */
+            int r = leaving ? (frozen_fill[line][i] == NO_ENTRY ? -1 : frozen_fill[line][i])
+                  : pf && !n->ws_lock_right ? map_pal(n, 256 + margin + i + dx, line + dy) : -1;
+            if (!leaving) frozen_fill[line][i] = r < 0 ? NO_ENTRY : (uint8_t)r;
+            row[w - d + i] = r < 0 ? 0 : pal_rgb(n, r);
+        }
+    } else {
+        int e = -d;
+        memmove(row + e, row, (size_t)(w - e) * sizeof *row);
+        for (int i = 0; i < e; i++) {                  /* the map further left */
+            int l = leaving ? (frozen_fill[line][i] == NO_ENTRY ? -1 : frozen_fill[line][i])
+                  : pf && !n->ws_lock_left ? map_pal(n, i - e - margin + dx, line + dy) : -1;
+            if (!leaving) frozen_fill[line][i] = l < 0 ? NO_ENTRY : (uint8_t)l;
+            row[i] = l < 0 ? 0 : pal_rgb(n, l);
+        }
+    }
+    for (int x = 0; x < 256; x++) if (is_hud[x]) row[margin + x] = hud[x];   /* the HUD back, unmoved */
 }
 
 static void draw_margins(NES *n, uint32_t *row, int line, int margin, int pf, int dx, int dy, int live) {
@@ -222,12 +300,20 @@ void ws_render_line(NES *n, int line) {
     int dx = 0, dy = 0;
     int pf = in_stage(n) && playfield_line_dx(n, line, &dx);
     if (pf) dy = line_dy(n, line);
-    if (leaving_level(n)) { draw_frozen_line(n, row, line, margin); return; }
+    if (leaving_level(n)) {                           /* fading out: the margins and the shift as last drawn */
+        draw_frozen_line(n, row, line, margin);
+        if (frozen_d[line]) shift_line(n, row, line, margin, 0, 0, 0, frozen_d[line], 1);
+        return;
+    }
     int live = in_stage(n);
     draw_margins(n, row, line, margin, pf, dx, dy, live);
     if (live) memset(frozen_mid[line], NO_ENTRY, 256);
     if (pf) repair_edges(n, row, line, margin, dx, dy);
     if (pf && ws_check) selfcheck_line(n, line, dx, dy);
+    int d = live ? line_shift(n, ram_cam_x(R), pf ? dx : 0, margin) : 0;
+    if (pf || line == 0) view_d = d;                  /* the objects follow the playfield lines */
+    if (live) frozen_d[line] = (int16_t)d;
+    if (d) shift_line(n, row, line, margin, pf, dx, dy, d, 0);
 }
 
 /* The whole picture at once from live RAM (the method used before per-line rendering; kept for tests). */
@@ -301,7 +387,7 @@ static void draw_tile8(NES *n, uint32_t *out, int w, int margin, int sx, int sy,
             /* a margin the camera keeps locked (boss arenas, section ends) is a wall the player can't pass: it stays
              * black, so objects leaving through it vanish at the edge as on the console */
             if ((px < 0 && n->ws_lock_left) || (px >= 256 && n->ws_lock_right)) continue;
-            int ix = px + margin;
+            int ix = px + margin - view_d;                 /* view shift at a section wall */
             if (ix < 0 || ix >= w) continue;
             int bit = (attr & 0x40) ? c : 7 - c;
             int v = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
@@ -309,7 +395,7 @@ static void draw_tile8(NES *n, uint32_t *out, int w, int margin, int sx, int sy,
             if ((attr & 0x20) && out[py * w + ix] != backdrop) continue;   /* behind the background */
             int entry = 0x10 + (attr & 3) * 4 + v;
             out[py * w + ix] = pal_rgb(n, entry);
-            if (margin <= 128 && (px < 0 || px >= 256)) frozen[py][px < 0 ? ix : ix - 256] = (uint8_t)entry;
+            if (margin <= 128 && !view_d && (px < 0 || px >= 256)) frozen[py][px < 0 ? ix : ix - 256] = (uint8_t)entry;
         }
     }
 }
@@ -339,7 +425,7 @@ static void draw_object(NES *n, const struct WsObj *o, uint32_t *out, int w, int
 void ws_render_objects(NES *n, uint32_t *out, int margin) {
     if (!in_stage(n)) return;
     int w = 256 + 2 * margin;
-    for (int slot = 15; slot >= 1; slot--) {
+    for (int slot = 15; slot >= 0; slot--) {   /* slot 0, the player: only the pieces the PPU hid (left 8 px) */
         const struct WsObj *o = &n->ws_obj_shown[slot];
         if (!o->drawn) continue;
         if ((o->flags & 0x03) != 0x03) continue;               /* active and visible, like the game ($E68B) */
@@ -347,7 +433,7 @@ void ws_render_objects(NES *n, uint32_t *out, int margin) {
         /* Frames below $80 come from the player's frame table ($8006). Another object only takes one for a moment
          * while still off-screen: the fox of area $30 is player frame $02 for 3 frames as it starts running in from
          * the left, so the margin showed a second Higgins. The console never displays it; neither do the margins. */
-        if (slot != 1 && o->frame < 0x80) continue;
+        if (slot > 1 && o->frame < 0x80) continue;
         if (o->x < -margin - 128 || o->x > 256 + margin + 128) continue;
         draw_object(n, o, out, w, margin);
     }
@@ -358,6 +444,7 @@ void ws_render_objects(NES *n, uint32_t *out, int margin) {
 void ws_enable(NES *n, uint32_t *buf, int on) {
     static int saved_limit;
     ws_spawn_extra = on ? WS_MARGIN : 0;                 /* objects spawn as far out as the margin reaches */
+    spawn_enabled = on;
     nes_overclock_lines = on ? WS_OVERCLOCK_LINES : 0;   /* more objects alive: extra CPU time, no slowdown */
     n->ws_margin = on ? WS_MARGIN : 0;
     n->ws_fb = on ? buf : NULL;
@@ -395,22 +482,27 @@ static void update_scroll_locks(NES *n, const uint8_t *s, uint16_t cam) {
     n->ws_lock_cam = cam;
 }
 
-/* Section walls: the camera can't scroll back past the start of the current section. Scenery behind it turns
+/* Section walls: the camera can't scroll back past the start of the current section, moved back by the margin in
+ * widescreen (ws_SectionLock) so the scenery the margin showed is reachable. Scenery behind it turns
  * black only once it has scrolled out of the left margin (so nothing disappears while it is still on view):
  * the black edge follows the margin's left edge up to the section start, and stays there. */
 static void update_section_edge(NES *n, const uint8_t *s, uint16_t cam) {
-    int32_t sec_x = -1000000, sec = -1;
-    if (n->ws_sec_valid && n->ws_sec_area == s[RAM_AREA])
-        for (int k = cam >> 8; k >= 0; k--)
-            if ((k & n->ws_sec_mask) == n->ws_sec_val) {
-                sec = k; sec_x = k * 256 + 8;
-                if (cam < sec_x) sec_x = cam;
-                break;
-            }
+    int32_t sec_x = -1000000, sec = -1, wall = -1000000;
+    if (n->ws_sec_valid && n->ws_sec_area == s[RAM_AREA] && ws_sec_armed > 0) {
+        sec = ws_sec_armed; sec_x = wall = sec * 256 + 8 - n->ws_margin;
+        if (cam < sec_x) sec_x = cam;
+    }
     int32_t view_left = cam - n->ws_margin;
     if (sec != n->ws_black_sec) { n->ws_black_sec = sec; n->ws_black_edge = view_left < sec_x ? view_left : sec_x; }
     else if (view_left > n->ws_black_edge) n->ws_black_edge = view_left;
     if (n->ws_black_edge > sec_x) n->ws_black_edge = sec_x;
+    /* The view edge follows the black edge but stops at the nominal wall, without the black edge's pull back to
+     * the camera: the camera halts anywhere in the 8 px before the wall, and following that step (or the step
+     * back when it leaves) would nudge the whole picture. */
+    static int view_sec = -2;
+    if (sec != view_sec) { view_sec = sec; view_edge = view_left < wall ? view_left : wall; }
+    else if (view_left > view_edge) view_edge = view_left < wall ? view_left : wall;
+    if (sec < 0) view_edge = -1000000;
 }
 
 void ws_update_locks(NES *n) {
@@ -419,4 +511,17 @@ void ws_update_locks(NES *n) {
     track_level(n, s);
     update_scroll_locks(n, s, cam);
     update_section_edge(n, s, cam);
+    ws_meter_dma(n);
+    /* view shift: as much as the black behind the section wall would show */
+    view_on = ws_sec_armed > 0 && n->ws_sec_valid && n->ws_sec_area == s[RAM_AREA]
+           && (s[RAM_STATE] == STATE_PLAY || s[RAM_STATE] == STATE_FADE);
+    const uint8_t *keep = R; R = s;
+    int d = s[RAM_AREA] < FIRST_MAP_AREA ? line_shift(n, cam, 0, n->ws_margin) : 0;
+    R = keep;
+    if (d < 0) d = 0;
+    if (d > n->ws_margin) d = n->ws_margin;
+    /* enemies still spawn outside the wider right side; in boss arenas the game's own distance (and with it the
+     * game's own code at every widescreen patch, which checks ws_spawn_extra) */
+    if (ws_spawn_extra) spawn_enabled = 1;
+    if (spawn_enabled) ws_spawn_extra = boss_arena(s) ? 0 : n->ws_margin + d;
 }
