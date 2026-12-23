@@ -442,6 +442,9 @@ static const char *const tr_es[][2] = {
     { "The NES slows down when many objects are on screen. This gives it extra CPU time each frame, so busy scenes keep full speed. Widescreen always uses it.", "La NES se ralentiza cuando hay muchos objetos en pantalla. Esto le da tiempo de CPU extra en cada fotograma, as\xC3\xAD" " las escenas cargadas van a toda velocidad. El modo widescreen siempre lo usa." },
     { "Picture", "Imagen" },
     { "No sprite flicker", "Sin parpadeo de sprites" },
+    { "No scroll glitches", "Sin fallos de scroll" },
+    { "clean picture edges", "bordes de imagen limpios" },
+    { "While scrolling, the NES shows half-drawn tiles at the edges of the picture: rows at the top and bottom, and columns at the sides (a TV's border hid them). This draws them complete. Widescreen always uses it.", "Al hacer scroll, la NES muestra tiles a medio dibujar en los bordes de la imagen: filas arriba y abajo, y columnas a los lados (el borde de la TV las ocultaba). Esto las dibuja completas. El modo widescreen siempre lo usa." },
     { "F7 \xC2\xB7" " all sprites on every line", "F7 \xC2\xB7" " todos los sprites en cada l\xC3\xAD" "nea" },
     { "The NES shows only 8 sprites per line and makes the rest flicker. This draws them all. F7 switches it while playing. Widescreen always uses it.", "La NES solo muestra 8 sprites por l\xC3\xAD" "nea y hace parpadear el resto. Esto los dibuja todos. F7 lo cambia durante el juego. El modo widescreen siempre lo usa." },
     { "A PC port of Adventure Island II by DavLink. Version %s.", "Un port para PC de Adventure Island II, por DavLink. Versi\xC3\xB3" "n %s." },
@@ -1558,6 +1561,12 @@ static MenuAction tab_fixes(MenuModel *m) {
             ch = 1;
         }
     }
+    tip("While scrolling, the NES shows half-drawn tiles at the edges of the picture: rows at the top and bottom, "
+        "and columns at the sides (a TV's border hid them). This draws them complete. Widescreen always uses it.");
+    if (s->widescreen) {
+        int shown = 1;
+        toggle_row(&y, "No scroll glitches", "always on in widescreen", &shown, 0, 0);
+    } else ch |= toggle_row(&y, "No scroll glitches", "clean picture edges", &s->fix_vscroll, 1, 0);
     card_end(&y);
     return ch ? MA_SETTINGS : MA_NONE;
 }

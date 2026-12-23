@@ -275,6 +275,34 @@ static void repair_edges(NES *n, uint32_t *row, int line, int margin, int dx, in
     }
 }
 
+/* 4:3 with the "no scroll glitches" fix: the same edge repair as repair_edges on the plain NES picture: the
+ * top/bottom rows while the camera moves vertically, the stale or blanked left 8 pixels and the fine-scroll
+ * strip on the right where the next tile column is being streamed in. */
+static int fix_vscroll = 1;
+static void track_level(NES *n, const uint8_t *s);
+void ws_set_fix_vscroll(int on) { fix_vscroll = on; }
+int ws_fix_vscroll_on(void) { return fix_vscroll; }
+
+void ws_snapshot_plain(NES *n) {                  /* OAM DMA without widescreen: what ws_fix_line needs */
+    memcpy(n->ws_snap, n->ram, sizeof n->ws_snap);
+    track_level(n, n->ws_snap);
+}
+
+void ws_fix_line(NES *n, int line) {
+    R = n->ws_snap;
+    int dx = 0;
+    if (!in_stage(n) || !playfield_line_dx(n, line, &dx)) return;
+    int edge_rows = (R[RAM_AREA_TYPE] == 1 || n->ws_vscroll) && (line < 40 || line >= 216);
+    int fx = n->line_scroll_x[line] & 7;
+    int dy = line_dy(n, line);
+    uint32_t *row = n->framebuffer + line * 256;
+    for (int x = 0; x < 256; x++) {
+        if (!(edge_rows || x < 8 || (fx && x >= 256 - fx)) || n->line_sprite[x]) continue;
+        int e = map_pal(n, x + dx, line + dy);
+        if (e >= 0) row[x] = pal_rgb(n, e);
+    }
+}
+
 /* Self-check: the same lookup must reproduce the middle the PPU drew. */
 static void selfcheck_line(NES *n, int line, int dx, int dy) {
     for (int x = 0; x < 256; x++) {

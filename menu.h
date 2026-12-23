@@ -24,6 +24,7 @@ typedef struct {
     int rewind;         /* hold Backspace / LB to go back up to 20 s */
     int show_fps;       /* frame counter in the corner while playing */
     int lang;           /* launcher language: 0 English, 1 Spanish */
+    int fix_vscroll;    /* 4:3: redraw the half-drawn top/bottom rows while scrolling vertically (always on in widescreen) */
 } Settings;
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */

@@ -144,7 +144,7 @@ static void oam_dma(NES *n, uint8_t page) {
         ws_update_locks(n);
         memcpy(n->ws_obj_shown, n->ws_obj_build, sizeof n->ws_obj_shown);
         for (int i = 0; i < 16; i++) n->ws_obj_build[i].drawn = 0;
-    }
+    } else if (!n->is_shadow && ws_fix_vscroll_on()) ws_snapshot_plain(n);
     n->cycles += 513 + (n->cycles & 1);
 }
 
@@ -312,6 +312,7 @@ static void render_visible_line(NES *n, int line) {
     if (rendering) ppu_render_line(n, line);
     else for (int x = 0; x < 256; x++) n->framebuffer[line * 256 + x] = nes_palette_rgb[ppu_read(n, 0x3F00) & 0x3F];
     if (n->ws_fb) ws_render_line(n, line);
+    else if (rendering && !n->is_shadow && ws_fix_vscroll_on()) ws_fix_line(n, line);
     /* margin sprites right after the last visible line: the objects that built the sprites the PPU just
      * showed. (After the frame the NMI has already copied the next frame's sprites.) */
     if (n->ws_fb && line == VISIBLE_LINES - 1) ws_render_objects(n, n->ws_fb, n->ws_margin);

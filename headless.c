@@ -92,6 +92,7 @@ static void parse_args(Options *o, int argc, char **argv) {
         else if (!strcmp(a, "-o") && more) o->outdir = argv[++i];
         else if (!strcmp(a, "-h")) o->hashes = 1;
         else if (!strcmp(a, "-W") && more) o->wide = atoi(argv[++i]);
+        else if (!strcmp(a, "-V") && more) ws_set_fix_vscroll(atoi(argv[++i]));
         else if (!strcmp(a, "-X") && more) ws_spawn_extra = atoi(argv[++i]);
         else if (!strcmp(a, "-O") && more) nes_overclock_lines = atoi(argv[++i]);
         else if (!strcmp(a, "-G") && more) {             /* gameplay options: energy,lives,items */

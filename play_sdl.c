@@ -43,7 +43,7 @@ static SDL_AudioDeviceID dev;
 static int audio_started;
 
 /* the original 8-sprites-per-line flicker is off unless the player turns it on */
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0 };  /* the fixes start on */
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 1 };  /* the fixes start on */
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static char session_path[1100], session_time[64];   /* <rom>.session: the game in progress, kept by itself */
@@ -171,6 +171,7 @@ static void parse_setting(const char *k, const char *v) {
     else if (!SDL_strcasecmp(k, "visit_every_stage")) set.all_stages = n != 0;
     else if (!SDL_strcasecmp(k, "skip_egg_room")) set.skip_eggs = n != 0;
     else if (!SDL_strcasecmp(k, "fix_slowdown")) set.no_slowdown = n != 0;
+    else if (!SDL_strcasecmp(k, "fix_scroll_glitches")) set.fix_vscroll = n != 0;
     else if (!SDL_strcasecmp(k, "no_slowdown")) {}  /* before the Fixes tab it was off by default: ignored, so it starts on */
     else if (!SDL_strcasecmp(k, "rewind")) set.rewind = n != 0;
     else if (!SDL_strcasecmp(k, "show_fps")) set.show_fps = n != 0;
@@ -216,7 +217,7 @@ static void save_config(void) {
     fprintf(f, "# gameplay options: they change the original game\ninfinite_energy=%d\ninfinite_lives=%d\n"
                "large_inventory=%d\nstart_with_9_items=%d\n", set.inf_energy, set.inf_lives,
             set.big_inventory, set.start_items);
-    fprintf(f, "# fixes for the NES's limits (on by default)\nfix_slowdown=%d\n", set.no_slowdown);
+    fprintf(f, "# fixes for the NES's limits (on by default)\nfix_slowdown=%d\nfix_scroll_glitches=%d\n", set.no_slowdown, set.fix_vscroll);
     fprintf(f, "rewind=%d\nshow_fps=%d\nlanguage=%s\n", set.rewind, set.show_fps, set.lang ? "es" : "en");
     fprintf(f, "visit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
     if (set.egg_choice < 8) fprintf(f, "egg_choice=%d\n", set.egg_choice + 1);
@@ -260,6 +261,7 @@ static void apply_gameplay_options(void) {
 /* extra CPU lines per frame: widescreen needs them, and "no slowdown" asks for them without widescreen */
 static void apply_overclock(void) {
     nes_overclock_lines = (set.widescreen || set.no_slowdown) ? WS_OVERCLOCK_LINES : 0;
+    ws_set_fix_vscroll(set.fix_vscroll);
 }
 
 /* the rewind history only exists while the option is on (~20 MB) */

@@ -116,6 +116,10 @@ void ws_render(NES *n, uint32_t *out, int margin);            /* whole picture a
 void ws_render_line(NES *n, int line);                        /* margins of one line, called while rendering */
 void ws_render_objects(NES *n, uint32_t *out, int margin);    /* objects outside 0..255, into the margins */
 extern uint8_t ppu_line_oam[256];             /* OAM index per pixel of the line just rendered (0xFF none) */
+void ws_set_fix_vscroll(int on);                            /* 4:3: repair vertical-scroll rows */
+int ws_fix_vscroll_on(void);
+void ws_snapshot_plain(NES *n);
+void ws_fix_line(NES *n, int line);
 void ws_update_locks(NES *n);                                 /* at each OAM DMA snapshot */
 /* front ends: turn widescreen on/off (margins, spawn distance, overclock, no sprite limit while on);
  * buf holds WS_WIDTH x 240 pixels and is filled line by line during each frame */
