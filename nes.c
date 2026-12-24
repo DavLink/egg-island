@@ -347,6 +347,7 @@ static uint64_t run_overclock_lines(NES *n, uint64_t d0) {
 
 void nes_run_frame(NES *n) {
     uint64_t d0 = n->dot_base;
+    opt_frame(n);                                   /* gameplay options that hold a value (ws_hooks.c) */
     n->apu.buf_len = 0;
     for (int line = 0; line < LINES_PER_FRAME; line++) {
         /* bounds used by hand-written routines to decide whether running atomically is safe */

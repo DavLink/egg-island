@@ -41,11 +41,12 @@ Download `EggIsland-<version>-macos.zip`, unzip it and move **EggIsland.app** wh
 ## Features
 
 - **Faithful.** Gameplay is checked against a reference NES interpreter at every frame checkpoint. With the extras off, the game runs exactly as on the console.
-- **Widescreen (F8, 384×240).** It shows 64 more pixels on each side, drawn from the level data. Enemies and items spawn early enough to slide in, and the busier screens get extra CPU time, so nothing slows down.
+- **Widescreen (F8): 16:10 (384×240) or Auto.** 16:10 shows 64 more pixels on each side, drawn from the level data; Auto follows the shape of the window (272 to 470 pixels wide), so a maximized window or a fullscreen has no bars. The maps fill the width too, with their sea and waves. Enemies and items spawn early enough to slide in, and the busier screens get extra CPU time, so nothing slows down.
 - **Launcher and pause menu.** All the settings are in one place, they apply immediately and they're saved.
 - **Save states.** F5 saves, F9 loads (RB / R3 on a gamepad).
 - **FPS counter** (optional, General tab or F6): frames shown per second, and frames per second the game itself keeps up with.
 - **Rewind** (optional, General tab). Hold Backspace, or LB on a gamepad, to go back up to 20 seconds.
+- **Fast forward.** Hold Tab to play at 4× speed, without sound.
 - **No sprite flicker.** The original 8-sprites-per-line limit is off by default (F7 turns it back on).
 - **Accurate sound.** NES-style mixing with the console's output filters.
 - **Gamepad and key remapping.**
@@ -57,7 +58,7 @@ The launcher and the Esc menu have the same tabs:
 | Tab | What's there |
 |---|---|
 | **General** | Widescreen, window size (2×/3×/4×/fullscreen), pixel scaling (sharp/stretch/smooth), VSync, sound, volume, sprite flicker |
-| **Enhancements** | Optional changes, all off by default: infinite energy, infinite lives, large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
+| **Enhancements** | Optional changes, all off by default: infinite energy, max lives (always 9, or 99 with large inventory), large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
 | **Updates** | "Search updates" checks the latest GitHub release, asks, then downloads and installs it (settings and save states are kept) and offers a restart. |
 | **Fixes** | On by default: **No slowdown** (extra CPU time so busy scenes keep full speed) and **No sprite flicker** (no 8-sprites-per-line limit). Both are always on in widescreen. |
 | **Controls** | Remap the NES buttons and every hotkey, on the keyboard and the gamepad |
@@ -76,6 +77,7 @@ Settings are saved in `egg_island.cfg` (`egg_island.cfg.example` shows the forma
 | Right Shift | Select |
 | F5 / F9 | Save / load state |
 | Backspace (hold) | Rewind, when turned on |
+| Tab (hold) | Fast forward (4×) |
 | F8 | Widescreen |
 | F6 | FPS counter |
 | F7 | Sprite flicker (original 8-per-line limit) |
@@ -85,7 +87,7 @@ Settings are saved in `egg_island.cfg` (`egg_island.cfg.example` shows the forma
 
 **Gamepad:** D-pad or left stick; A or B = jump, X or Y = attack; Start; Back = Select; Guide, or Back + Start, opens the pause menu. These are fixed. The shoulder buttons and stick clicks (LB, RB, L3, R3) carry hotkeys: LB rewind (hold), RB save state, R3 load state.
 
-**Remapping:** in the launcher's Controls tab you can change every key except Esc (pause), and give Save state, Load state and Rewind any of LB, RB, L3 or R3. Click a slot, then press the key or button; Esc clears the slot.
+**Remapping:** in the launcher's Controls tab you can change every key except Esc (pause), and give Save state, Load state, Rewind and Fast forward any of LB, RB, L3 or R3. Click a slot, then press the key or button; Esc clears the slot.
 
 ## Troubleshooting
 

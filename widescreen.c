@@ -315,6 +315,9 @@ static void selfcheck_line(NES *n, int line, int dx, int dy) {
     }
 }
 
+static int map_screen(NES *n);
+static void draw_map_margins(NES *n, uint32_t *row, int line, int margin);
+
 /* Called by the frame loop right after the PPU drew 'line' (n->v is still that line's address):
  * the margins use the scroll the PPU used for this line, so they cannot tear against the middle. */
 void ws_render_line(NES *n, int line) {
@@ -333,6 +336,7 @@ void ws_render_line(NES *n, int line) {
         if (frozen_d[line]) shift_line(n, row, line, margin, 0, 0, 0, frozen_d[line], 1);
         return;
     }
+    if (map_screen(n)) { draw_map_margins(n, row, line, margin); return; }
     int live = in_stage(n);
     draw_margins(n, row, line, margin, pf, dx, dy, live);
     if (live) memset(frozen_mid[line], NO_ENTRY, 256);
@@ -342,6 +346,81 @@ void ws_render_line(NES *n, int line) {
     if (pf || line == 0) view_d = d;                  /* the objects follow the playfield lines */
     if (live) frozen_d[line] = (int16_t)d;
     if (d) shift_line(n, row, line, margin, pf, dx, dy, d, 0);
+}
+
+/* ---- the world map ($70) and the island maps ($71-$78) ---------------------------------------------- */
+
+/* A map is a single fixed screen: the margins continue its sea and sky. Each tile row repeats the strip at its
+ * own edge, as long as the strip holds only "open" tiles, the ones found in the screen's first or last column
+ * (sea, waves, sky), so no piece of an island gets copied. Tiles, palettes and pattern tables are read live
+ * from the PPU, so the waves animate and the fades work as in the middle. Fading out into a stage the game
+ * already switched the area, so the map is remembered until the fade ends. */
+#define FIRST_ISLAND_MAP 0x70
+#define LAST_ISLAND_MAP  0x78
+#define STATE_MAP        0x01      /* $70 on the maps and the item select screen */
+#define MAP_OPEN_MIN     10        /* how often an edge tile must appear on the screen to count as sea */
+static int on_map;
+
+static int map_screen(NES *n) {
+    int area = R[RAM_AREA];
+    /* leaving a map the game sets the next area a frame before its fade (0 from the world map, the stage from an
+     * island's map): the map stays until the mode changes or another screen of its own ($64 = item select) comes */
+    if (area >= FIRST_ISLAND_MAP && area <= LAST_ISLAND_MAP) on_map = 1;
+    else if ((R[RAM_STATE] != STATE_MAP && R[RAM_STATE] != STATE_FADE) || area >= FIRST_MAP_AREA) on_map = 0;
+    return on_map && (n->ppumask & 0x08);
+}
+
+static uint8_t nt_tile(NES *n, uint16_t nt, int col, int row) { return ppu_peek(n, (uint16_t)(nt + row * 32 + col)); }
+static int nt_palette(NES *n, uint16_t nt, int col, int row) {
+    uint8_t a = ppu_peek(n, (uint16_t)(nt + 0x3C0 + (row >> 2) * 8 + (col >> 2)));
+    return a >> (((row & 2) << 1) | (col & 2)) & 3;
+}
+
+static void draw_map_margins(NES *n, uint32_t *row, int line, int margin) {
+    int y = nt_y(n) % 240, tr = y >> 3, fy = y & 7;
+    uint16_t nt = (uint16_t)(0x2000 | (n->v & 0x0800) | (n->line_scroll_x[line] & 0x100 ? 0x400 : 0));
+    uint16_t bg = (n->ppuctrl & 0x10) ? 0x1000 : 0;
+    /* The open tiles: in the first or last column and common on the screen (the sea and its waves cover most of
+     * it; a cloud or a coast that reaches the edge is only a few tiles). plain = the commonest one. */
+    static uint8_t open[256], plain;
+    static uint64_t open_frame = ~0ull;
+    if (open_frame != n->frame) {
+        int count[256] = {0}, edge[256] = {0};
+        open_frame = n->frame;
+        for (int r = 0; r < 30; r++) {
+            for (int c = 0; c < 32; c++) count[nt_tile(n, nt, c, r)]++;
+            edge[nt_tile(n, nt, 0, r)] = edge[nt_tile(n, nt, 31, r)] = 1;
+        }
+        for (int t = 0; t < 256; t++) {
+            open[t] = edge[t] && count[t] >= MAP_OPEN_MIN;
+            if (count[t] > count[plain]) plain = (uint8_t)t;
+        }
+    }
+    int fill0 = !(n->ppumask & 0x02);                    /* the game blanks the left 8 pixels: fill them too */
+    int cols = (margin + 7) / 8;
+    for (int side = 0; side < 2; side++) {
+        /* the strip of open tiles at this end of the row; an even length keeps the attribute quadrants aligned */
+        int strip = 0;
+        while (strip < 16 && open[nt_tile(n, nt, side ? 31 - strip : strip, tr)]) strip++;
+        if (strip > 1) strip &= ~1;
+        int pal_col = side ? 31 : 0;                     /* no strip: plain sea in the palette of the row's sea */
+        for (int c = 0; !strip && c < 32; c++)
+            if (open[nt_tile(n, nt, side ? 31 - c : c, tr)]) { pal_col = side ? 31 - c : c; break; }
+        for (int k = 0; k < cols + (side ? 0 : fill0); k++) {
+            int out = side ? k : k - fill0;              /* tiles out from the edge; -1 = column 0 itself */
+            int col = out < 0 ? 0 : !strip ? pal_col : side ? 32 - strip + out % strip : strip - 1 - out % strip;
+            uint8_t t = out >= 0 && !strip ? plain : nt_tile(n, nt, col, tr);
+            int p = nt_palette(n, nt, col, tr);
+            uint8_t lo = ppu_peek(n, (uint16_t)(bg + t * 16 + fy)), hi = ppu_peek(n, (uint16_t)(bg + t * 16 + fy + 8));
+            int x0 = side ? margin + 256 + k * 8 : margin - 8 * (out + 1);
+            for (int b = 0; b < 8; b++) {
+                int x = x0 + b, c = (lo >> (7 - b) & 1) | (hi >> (7 - b) & 1) << 1;
+                if (x < 0 || x >= margin * 2 + 256) continue;
+                if (x >= margin && x < margin + 256 && n->line_sprite[x - margin]) continue;
+                row[x] = pal_rgb(n, c ? p * 4 + c : 0);
+            }
+        }
+    }
 }
 
 /* The whole picture at once from live RAM (the method used before per-line rendering; kept for tests). */
@@ -469,16 +548,19 @@ void ws_render_objects(NES *n, uint32_t *out, int margin) {
 
 /* ---- switching widescreen on and off ---------------------------------------------------------------- */
 
-void ws_enable(NES *n, uint32_t *buf, int on) {
+void ws_enable(NES *n, uint32_t *buf, int margin) {
     static int saved_limit;
-    ws_spawn_extra = on ? WS_MARGIN : 0;                 /* objects spawn as far out as the margin reaches */
+    int on = margin > 0, was_on = n->ws_margin > 0;
+    if (margin > WS_MARGIN_MAX) margin = WS_MARGIN_MAX;
+    ws_spawn_extra = on ? margin : 0;                    /* objects spawn as far out as the margin reaches */
     spawn_enabled = on;
     nes_overclock_lines = on ? WS_OVERCLOCK_LINES : 0;   /* more objects alive: extra CPU time, no slowdown */
-    n->ws_margin = on ? WS_MARGIN : 0;
+    n->ws_margin = on ? margin : 0;
     n->ws_fb = on ? buf : NULL;
-    /* no 8-sprites-per-line flicker in widescreen: it would cut objects at the margin seams */
-    if (on) { saved_limit = n->opt_no_sprite_limit; n->opt_no_sprite_limit = 1; }
-    else n->opt_no_sprite_limit = (uint8_t)saved_limit;
+    /* no 8-sprites-per-line flicker in widescreen: it would cut objects at the margin seams; a change of width
+     * (auto, while the window is resized) keeps what was saved when it was turned on */
+    if (on && !was_on) { saved_limit = n->opt_no_sprite_limit; n->opt_no_sprite_limit = 1; }
+    else if (!on && was_on) n->opt_no_sprite_limit = (uint8_t)saved_limit;
 }
 
 /* ---- state updated at each OAM DMA snapshot --------------------------------------------------------- */

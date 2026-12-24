@@ -401,6 +401,8 @@ static const char *const tr_es[][2] = {
     { "Exit game", "Salir del juego" },
     { "Display", "Pantalla" },
     { "Widescreen", "Widescreen" },
+    { "Off", "No" },
+    { "How wide the picture is. 16:10 shows 128 more pixels of the level (384x240). Auto follows the shape of the window, so that it fills it, also while you resize it. Enemies appear a little earlier than on the NES. Boss arenas keep the original width.", "El ancho de la imagen. 16:10 muestra 128 p\xC3\xAD" "xeles m\xC3\xA1" "s de nivel (384x240). Auto sigue la forma de la ventana para llenarla, tambi\xC3\xA9" "n mientras cambias su tama\xC3\xB1" "o. Los enemigos aparecen un poco antes que en la NES. Las arenas de los jefes conservan el ancho original." },
     { "Window size", "Tama\xC3\xB1" "o de ventana" },
     { "Fullscreen", "Pantalla completa" },
     { "Pixel scaling", "Escalado" },
@@ -418,7 +420,9 @@ static const char *const tr_es[][2] = {
     { "Difficulty", "Dificultad" },
     { "Infinite energy", "Energ\xC3\xAD" "a infinita" },
     { "time bars don't drain", "la barra de tiempo no baja" },
-    { "Infinite lives", "Vidas infinitas" },
+    { "Max lives", "Vidas al m\xC3\xA1" "ximo" },
+    { "always 9, or 99 with large inventory", "siempre 9, o 99 con inventario grande" },
+    { "Fast forward (hold)", "Acelerar (mant\xC3\xA9" "n)" },
     { "Items", "Objetos" },
     { "Large inventory", "Inventario grande" },
     { "up to 99", "hasta 99" },
@@ -452,6 +456,8 @@ static const char *const tr_es[][2] = {
     { "Adventure Island II was made by Hudson Soft in 1991. Egg Island contains no game code or data: it plays your own copy of the ROM.", "Adventure Island II lo hizo Hudson Soft en 1991. Egg Island no contiene c\xC3\xB3" "digo ni datos del juego: usa tu propia copia de la ROM." },
     { "Egg Island is free software under the GPL-3.0 license. It uses SDL2 (zlib license) and the DejaVu Sans font.", "Egg Island es software libre bajo la licencia GPL-3.0. Usa SDL2 (licencia zlib) y la fuente DejaVu Sans." },
     { "Support", "Apoyo" },
+    { "More by DavLink", "M\xC3\xA1" "s de DavLink" },
+    { "Egg Island Tri: the same kind of PC port, for Adventure Island 3, with widescreen, rewind and fast forward.", "Egg Island Tri: un port para PC del mismo estilo, de Adventure Island 3, con widescreen, rebobinado y avance r\xC3\xA1" "pido." },
     { "If you enjoy it, you can support DavLink on Ko-fi:", "Si te gusta, puedes apoyar a DavLink en Ko-fi:" },
     { "Click a slot, then press the key. Esc cancels. The arrow keys always work as a second D-pad.", "Haz clic en una casilla y pulsa la tecla. Esc cancela. Las flechas siempre sirven como segunda cruceta." },
     { "Button", "Bot\xC3\xB3" "n" },
@@ -1078,6 +1084,7 @@ static void tab_icon(int i, float x, float cy, uint32_t c) {
 
 /* ---- the menu ----------------------------------------------------------------------------------------- */
 
+#define TRI_URL "https://github.com/DavLink/egg-island-tri/releases"   /* the Adventure Island 3 port */
 static const Box LEFT = { 14, 70, 250, 556 }, RIGHT = { 278, 70, 668, 556 };
 
 /* ---- language drop-down ------------------------------------------------------------------------------- */
@@ -1427,8 +1434,15 @@ static MenuAction tab_qol(MenuModel *m) {
 
     card_begin(&y, "Display");
     char h[160];
-    hint_keys(h, sizeof h, "384\xC3\x97" "240", m->hotkeys[HK_WIDESCREEN], NULL, 0);
-    ch |= toggle_row(&y, "Widescreen", h, &s->widescreen, 1, 1);
+    static const char *const formats[3] = { "Off", "16:10", "Auto" };
+    hint_keys(h, sizeof h, NULL, m->hotkeys[HK_WIDESCREEN], NULL, 0);
+    tip("How wide the picture is. 16:10 shows 128 more pixels of the level (384x240). Auto follows the shape of the window, so that it fills it, also while you resize it. Enemies appear a little earlier than on the NES. Boss arenas keep the original width.");
+    Box wide_row = { CX - 6, y, CW + 12, ROW };
+    row_tip(row_label(y, "Widescreen", h, C_INK), wide_row, 0);
+    r = segmented(CX + CW, y + ROW / 2, formats, 3, s->widescreen);
+    if (r >= 0) { s->widescreen = r; if (r) s->last_wide = r; ch = 1; }
+    hline(CX, y + ROW - 1, CW, C_SEP);
+    y += ROW;
     row_label(y, "Window size", NULL, C_INK);
     r = segmented(CX + CW, y + ROW / 2, sizes, 4, s->fullscreen ? 3 : s->scale - 2);
     if (r == 3) { s->fullscreen = 1; ch = 1; }
@@ -1478,7 +1492,7 @@ static MenuAction tab_enhancements(MenuModel *m) {
     y += paragraph(CX, y, CW, 12.5f, C_MUTED, "Optional changes to the original game, each off by default.", 20) + 4;
     card_begin(&y, "Difficulty");
     ch |= option_row(&y, "Infinite energy", "time bars don't drain", &s->inf_energy, 1);
-    ch |= option_row(&y, "Infinite lives", NULL, &s->inf_lives, 0);
+    ch |= option_row(&y, "Max lives", "always 9, or 99 with large inventory", &s->inf_lives, 0);
     card_end(&y);
     card_begin(&y, "Items");
     tip("Up to 99 of each item and of lives, shown with two digits on the HUD and the island map.");
@@ -1524,6 +1538,13 @@ static MenuAction tab_about(MenuModel *m) {
     section(&y, "Software");
     y += paragraph(CX, y, CW, 13, C_BODY, "Egg Island is free software under the GPL-3.0 license. It uses SDL2 "
                    "(zlib license) and the DejaVu Sans font.", 21) + 14;
+    section(&y, "More by DavLink");
+    y += paragraph(CX, y, CW, 13, C_BODY, "Egg Island Tri: the same kind of PC port, for Adventure Island 3, with "
+                   "widescreen, rewind and fast forward.", 21) + 6;
+    float tw = text_w(13, 0, "github.com/DavLink/egg-island-tri") + 28;
+    Box tb = { CX, y, tw, 30 };
+    if (button(tb, ST_PLAIN, "github.com/DavLink/egg-island-tri", 13, 0, NULL, IC_NONE)) SDL_OpenURL(TRI_URL);
+    y += 30 + 14;
     section(&y, "Support");
     y += paragraph(CX, y, CW, 13, C_BODY, "If you enjoy it, you can support DavLink on Ko-fi:", 21) + 6;
     const char *url = "https://ko-fi.com/davlink";
@@ -1588,7 +1609,8 @@ static MenuAction tab_controls(MenuModel *m) {
     static const char *const names[MENU_BTN_COUNT] = { "A \xC2\xB7 jump", "B \xC2\xB7 attack", "Select", "Start",
                                                        "Up", "Down", "Left", "Right" };
     static const char *const hk[HK_COUNT] = { "Pause menu", "Save state", "Load state", "Reset", "Widescreen",
-                                              "Sprite flicker", "FPS counter", "Fullscreen", "Rewind (hold)" };
+                                              "Sprite flicker", "FPS counter", "Fullscreen", "Rewind (hold)",
+                                              "Fast forward (hold)" };
     MenuAction act = MA_NONE;
     float y = RIGHT.y + 58;
     Box introw = { CX - 6, y, CW + 12, 22 };

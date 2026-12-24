@@ -26,7 +26,7 @@ wsjump C B69F ws_RevealCheck
 
 # ---- gameplay options (launcher Gameplay tab; flags opt_* in ws_hooks.c, all 0 = original game) ----
 optjump E D034 opt_EnergyDrain               # infinite energy: skip the timed DEC $07D3
-optjump A BCF1 opt_LifeLost                  # infinite lives: skip DEC $07D2 after a death
+optjump A BCF1 opt_LifeLost                  # max lives: skip DEC $07D2 after a death (opt_frame refills)
 # large inventory: the 9-per-item caps become 99 (on the map, in the item list, the stone-hammer pickup)
 optimm  A B766 opt_big_inventory ? 0x64 : 0x0A   # CMP #$0A
 optimm  A B76A opt_big_inventory ? 0x63 : 0x09   # LDA #$09

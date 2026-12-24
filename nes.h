@@ -13,9 +13,12 @@
 #include <stddef.h>
 #include "apu.h"
 
-#define WS_MARGIN          64   /* widescreen: pixels added on each side by the front ends (384x240 picture) */
+#define WS_MARGIN          64   /* widescreen: pixels added on each side in 16:10 (384x240 picture) */
+#define WS_MARGIN_MIN       8   /* "auto" follows the window's shape between these (272 to 470 pixels wide); more than */
+#define WS_MARGIN_MAX     107   /* 128 would not fit frozen[] in widescreen.c */
 #define WS_OVERCLOCK_LINES 80   /* widescreen: extra CPU scanlines per frame (more objects are alive at once) */
 #define WS_WIDTH (256 + 2 * WS_MARGIN)
+#define WS_WIDTH_MAX (256 + 2 * WS_MARGIN_MAX)
 
 /* The field order and types are part of the save-state format: add new fields only at the end. */
 typedef struct {
@@ -121,9 +124,10 @@ int ws_fix_vscroll_on(void);
 void ws_snapshot_plain(NES *n);
 void ws_fix_line(NES *n, int line);
 void ws_update_locks(NES *n);                                 /* at each OAM DMA snapshot */
-/* front ends: turn widescreen on/off (margins, spawn distance, overclock, no sprite limit while on);
- * buf holds WS_WIDTH x 240 pixels and is filled line by line during each frame */
-void ws_enable(NES *n, uint32_t *buf, int on);
+/* front ends: turn widescreen on/off or change its width (margins, spawn distance, overclock, no sprite limit while on);
+ * margin: 0 = off, else pixels on each side (WS_MARGIN_MIN..WS_MARGIN_MAX); buf holds (256 + 2 * margin) x 240 pixels
+ * and is filled line by line during each frame */
+void ws_enable(NES *n, uint32_t *buf, int margin);
 int  ws_selftest(NES *n);                    /* per mille of playfield pixels the margin renderer reproduces */
 
 /* Widescreen patches by game address: ws_patches.txt, compiled into gen/ws_table.c by build.py and applied
@@ -131,6 +135,7 @@ int  ws_selftest(NES *n);                    /* per mille of playfield pixels th
 enum { WS_HOOK, WS_WSHOOK, WS_WSJUMP, WS_IMM, WS_OPTJUMP, WS_OPTIMM };
 
 /* Gameplay options (launcher Gameplay tab), applied by the opt* patches of ws_patches.txt. 0 = original game. */
+void opt_frame(NES *n);                         /* before every frame: max lives */
 extern int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items, opt_all_stages, opt_skip_eggs, opt_egg_choice;
 typedef struct { uint8_t bank, kind; uint16_t addr; void (*fn)(void); } WsPatch;
 extern const WsPatch ws_patches[];

@@ -122,8 +122,14 @@ int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items;
  * costs energy) and continues at $D037. */
 uint16_t opt_EnergyDrain(NES *n) { (void)n; return opt_inf_energy ? 0xD037 : 0; }
 
-/* bank A $BCF1 DEC $07D2: a life is lost after a death. Infinite lives skips it, continues at $BCF4. */
+/* bank A $BCF1 DEC $07D2: a life is lost after a death. Max lives skips it, continues at $BCF4. */
 uint16_t opt_LifeLost(NES *n) { (void)n; return opt_inf_lives ? 0xBCF4 : 0; }
+
+/* Max lives: before every frame the lives ($07D2) are set to the cap, 9 or 99 with large inventory (the caps of
+ * the CMP patches), so a new game, a loaded state or turning the option on shows it at once. */
+void opt_frame(NES *n) {
+    if (opt_inf_lives) n->ram[0x07D2] = opt_big_inventory ? 99 : 9;
+}
 
 /* bank A $B8D3: the item list queues the count as a 1-tile PPU string (length 1, tile $30 + count, then the
  * $00 terminator) in the buffer at $0480,X; the address (row of the item, column 11) is already queued. The

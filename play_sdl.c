@@ -10,9 +10,9 @@
  * the program's folder on Windows and ~/.local/share/EggIsland/ elsewhere (an AppImage or a system install
  * can't write next to the program). Lines:
  *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
- *   widescreen=0  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0  fix_slowdown=1
+ *   widescreen=off|16:10|auto  widescreen_hotkey=16:10|auto  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0  fix_slowdown=1
  * Hotkeys while playing: F5 save state, F9 load state, F6 FPS counter, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
- *   F2 reset, Esc pause menu. Arrows are always a second D-pad.
+ *   F2 reset, Esc pause menu, Backspace (hold) rewind, Tab (hold) fast forward. Arrows are always a second D-pad.
  * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
  * Where the menu can't be drawn (a build without a text renderer) it starts the game directly and Esc quits.
  * Built with -DRECOMP it runs the recompiled core, otherwise the interpreter (release build). */
@@ -35,7 +35,7 @@
 #define STICK_DEAD    16000                   /* left stick threshold for the D-pad */
 
 static NES nes;
-static uint32_t wide_buf[WS_WIDTH * 240], ws_line_buf[WS_WIDTH * 240];
+static uint32_t wide_buf[WS_WIDTH_MAX * 240], ws_line_buf[WS_WIDTH_MAX * 240];
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
@@ -43,7 +43,7 @@ static SDL_AudioDeviceID dev;
 static int audio_started;
 
 /* the original 8-sprites-per-line flicker is off unless the player turns it on */
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 1 };  /* the fixes start on */
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 1, 2 };  /* the fixes start on; F8: auto */
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static char session_path[1100], session_time[64];   /* <rom>.session: the game in progress, kept by itself */
@@ -77,12 +77,12 @@ static const int default_padmap[BTN_COUNT] = { -1, -1,
                                                SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT };
 static int padmap[BTN_COUNT];
 static const char *hk_names[HK_COUNT] = { "pause", "save_state", "load_state", "reset", "widescreen",
-                                          "sprite_flicker", "fps", "fullscreen", "rewind" };
+                                          "sprite_flicker", "fps", "fullscreen", "rewind", "fast_forward" };
 static const SDL_Keycode default_hotkeys[HK_COUNT] = { SDLK_ESCAPE, SDLK_F5, SDLK_F9, SDLK_F2, SDLK_F8,
-                                                       SDLK_F7, SDLK_F6, SDLK_F11, SDLK_BACKSPACE };
+                                                       SDLK_F7, SDLK_F6, SDLK_F11, SDLK_BACKSPACE, SDLK_TAB };
 /* on the gamepad: RB save state, R3 load state, LB rewind; Guide (or Back + Start) always pauses */
 static const int default_hotpad[HK_COUNT] = { -1, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSTICK,
-                                              -1, -1, -1, -1, -1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER };
+                                              -1, -1, -1, -1, -1, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, -1 };
 static SDL_Keycode hotkeys[HK_COUNT];
 static int hotpad[HK_COUNT];
 static int keys_version;                          /* 2: the config already has the L-jump / K-attack defaults */
@@ -131,6 +131,11 @@ static uint8_t read_pad(SDL_GameController *gc) {
 static const char *filter_names[3] = { "sharp", "stretch", "smooth" };
 
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static const char *wide_names[3] = { "off", "16:10", "auto" };
+static int parse_wide(const char *v) {               /* by name; 0 and 1 are from before auto */
+    for (int i = 0; i < 3; i++) if (!SDL_strcasecmp(v, wide_names[i])) return i;
+    return atoi(v) != 0;
+}
 
 static void parse_setting(const char *k, const char *v) {
     int n = atoi(v);
@@ -157,7 +162,8 @@ static void parse_setting(const char *k, const char *v) {
         return;
     }
     if (!SDL_strcasecmp(k, "keys_version")) { keys_version = n; return; }
-    if (!SDL_strcasecmp(k, "widescreen")) set.widescreen = n != 0;
+    if (!SDL_strcasecmp(k, "widescreen")) { set.widescreen = parse_wide(v); if (set.widescreen) set.last_wide = set.widescreen; }
+    else if (!SDL_strcasecmp(k, "widescreen_hotkey")) { if (parse_wide(v)) set.last_wide = parse_wide(v); }
     else if (!SDL_strcasecmp(k, "scale")) set.scale = clamp(n, 2, 4);
     else if (!SDL_strcasecmp(k, "fullscreen")) set.fullscreen = n != 0;
     else if (!SDL_strcasecmp(k, "vsync")) set.vsync = n != 0;
@@ -211,8 +217,8 @@ static void save_config(void) {
         fprintf(f, "key_%s=%s\n", hk_names[i], hotkeys[i] == SDLK_UNKNOWN ? "none" : SDL_GetKeyName(hotkeys[i]));
         if (HK_HAS_PAD(i)) fprintf(f, "pad_%s=%s\n", hk_names[i], b ? b : "none");
     }
-    fprintf(f, "widescreen=%d\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nsprite_flicker=%d\n",
-            set.widescreen, set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
+    fprintf(f, "widescreen=%s\nwidescreen_hotkey=%s\nscale=%d\nfullscreen=%d\nfilter=%s\nvsync=%d\nsound=%d\nvolume=%d\nsprite_flicker=%d\n",
+            wide_names[set.widescreen], wide_names[set.last_wide], set.scale, set.fullscreen, filter_names[set.filter], set.vsync, set.sound, set.volume,
             set.flicker);
     fprintf(f, "# gameplay options: they change the original game\ninfinite_energy=%d\ninfinite_lives=%d\n"
                "large_inventory=%d\nstart_with_9_items=%d\n", set.inf_energy, set.inf_lives,
@@ -227,7 +233,26 @@ static void save_config(void) {
 
 /* ---- window and settings ------------------------------------------------------------------------------ */
 
-static int picture_width(void) { return set.widescreen ? WS_WIDTH : 256; }
+static int margin_now;                               /* extra pixels on each side of the picture in use, 0 = 4:3 */
+static int picture_width(void) { return 256 + 2 * margin_now; }
+/* the margin of the chosen format; "auto" sizes the window as 16:10 and then follows the shape it really has */
+static int format_margin(void) { return set.widescreen ? WS_MARGIN : 0; }
+static int wanted_margin(void) {
+    int W, H;
+    if (set.widescreen != 2 || SDL_GetRendererOutputSize(ren, &W, &H) || W <= 0 || H <= 0) return format_margin();
+    double s = H / 240.0;                            /* the scale that fills the height */
+    if (set.filter == 0 && s >= 1) s = (int)((H + 2) / 240);   /* sharp: the whole multiple picture_rect will use */
+    return clamp((int)((W / s - 256) / 2 + 0.5), WS_MARGIN_MIN, WS_MARGIN_MAX);
+}
+/* returns 1 if the width of the picture changed */
+static int update_width(void) {
+    int m = wanted_margin();
+    if (m == margin_now) return 0;
+    margin_now = m;
+    memset(ws_line_buf, 0, sizeof ws_line_buf);      /* lines of another width would show scrambled */
+    ws_enable(&nes, ws_line_buf, m);
+    return 1;
+}
 
 static void set_title(void) {
     SDL_SetWindowTitle(win, set.widescreen ? "Egg Island - widescreen (not the original game: enemies spawn further out)"
@@ -244,7 +269,7 @@ static void size_window(void) {
     double r = ww > 0 ? (double)ow / ww : 1.0;
     int k = (int)(set.scale * r + 0.5);
     if (k < 1) k = 1;
-    SDL_SetWindowSize(win, (int)(picture_width() * k / r + 0.5), (int)(240 * k / r + 0.5));
+    SDL_SetWindowSize(win, (int)((256 + 2 * format_margin()) * k / r + 0.5), (int)(240 * k / r + 0.5));
 }
 
 /* gameplay options: flags read by the game-address patches (ws_patches.txt, ws_hooks.c) */
@@ -273,7 +298,8 @@ static void apply_rewind(void) {
 /* brings the window, renderer and NES options in line with set */
 static void apply_settings(void) {
     Settings o = applied;
-    if (set.widescreen != o.widescreen) { ws_enable(&nes, ws_line_buf, set.widescreen); set_title(); }
+    update_width();
+    if (set.widescreen != o.widescreen) set_title();
     if (!set.widescreen) nes.opt_no_sprite_limit = !set.flicker;   /* in widescreen ws_enable owns it */
     apply_overclock();                                            /* after ws_enable, which sets it too */
     apply_rewind();
@@ -426,7 +452,7 @@ static void upload_frame(void) {
     SDL_Rect src = { 0, 0, 256, 240 };
     if (set.widescreen) {
         memcpy(wide_buf, ws_line_buf, sizeof wide_buf);  /* margins and margin sprites are drawn during the frame */
-        src.w = WS_WIDTH;
+        src.w = picture_width();
         SDL_UpdateTexture(tex, &src, wide_buf, src.w * 4);
     } else SDL_UpdateTexture(tex, &src, nes.framebuffer, 256 * 4);
     frame_w = src.w;
@@ -454,6 +480,19 @@ static void fps_tick(void) {
     }
 }
 
+/* The width changed in the pause menu: show the frozen moment at the new width. Two frames ahead (the second has the
+ * objects outside the NES picture) and back again, so the game stays where it was. */
+static void redraw_paused(void) {
+    uint8_t *snap = malloc(nes_snapshot_size());
+    if (!snap) return;
+    nes_snapshot(&nes, snap);
+    for (int i = 0; i < 2; i++) nes_run_frame(&nes);
+    nes_restore(&nes, snap);
+    nes.apu.buf_len = 0;
+    free(snap);
+    upload_frame();
+}
+
 static void present_game(void) {
     SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
@@ -477,7 +516,7 @@ static void present_game(void) {
 #define DBG_FRAMES 180
 static FILE *dbg;
 static char dbg_dir[1100];
-static uint32_t (*dbg_ring)[WS_WIDTH * 240];
+static uint32_t (*dbg_ring)[WS_WIDTH_MAX * 240];
 static int dbg_w[DBG_FRAMES];
 static long dbg_frame, dbg_fno[DBG_FRAMES];
 static double dbg_last_present;
@@ -662,11 +701,12 @@ static int do_action(MenuAction a) {
 #define REWIND_SPEED 2          /* snapshots popped per shown frame: rewinds at 2x */
 static int rewinding;
 
-static int rewind_held(SDL_GameController *gc) {
-    if (!set.rewind) return 0;
+#define FAST_SPEED 4            /* frames played per shown frame while fast forward is held */
+
+static int hotkey_held(SDL_GameController *gc, int hk) {   /* rewind and fast forward work while held */
     const Uint8 *ks = SDL_GetKeyboardState(NULL);
-    if (hotkeys[HK_REWIND] != SDLK_UNKNOWN && ks[SDL_GetScancodeFromKey(hotkeys[HK_REWIND])]) return 1;
-    return gc && hotpad[HK_REWIND] >= 0 && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)hotpad[HK_REWIND]);
+    if (hotkeys[hk] != SDLK_UNKNOWN && ks[SDL_GetScancodeFromKey(hotkeys[hk])]) return 1;
+    return gc && hotpad[hk] >= 0 && SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)hotpad[hk]);
 }
 
 /* one shown frame while rewinding: go back, then run a silent frame with no input to draw the picture
@@ -706,21 +746,21 @@ static int do_hotkey(int hk) {
         SDL_SetWindowTitle(win, set.flicker ? "Egg Island - sprite limit on (original)" : "Egg Island - sprite limit off");
         break;
     case HK_FPS: set.show_fps ^= 1; settings_changed(); break;
-    case HK_WIDESCREEN: set.widescreen ^= 1; settings_changed(); break;
+    case HK_WIDESCREEN: set.widescreen = set.widescreen ? 0 : set.last_wide; settings_changed(); break;
     case HK_FULLSCREEN: set.fullscreen ^= 1; settings_changed(); break;
     }
     return 1;
 }
-/* Esc always pauses, whatever the pause key is; rewind is held, not pressed */
+/* Esc always pauses, whatever the pause key is; rewind and fast forward are held, not pressed */
 static int handle_key(SDL_Keycode key) {
     if (key == SDLK_ESCAPE) return do_hotkey(HK_PAUSE);
     for (int i = 0; i < HK_COUNT; i++)
-        if (i != HK_REWIND && i != HK_PAUSE && hotkeys[i] != SDLK_UNKNOWN && key == hotkeys[i]) return do_hotkey(i);
+        if (i != HK_REWIND && i != HK_FAST && i != HK_PAUSE && hotkeys[i] != SDLK_UNKNOWN && key == hotkeys[i]) return do_hotkey(i);
     return 1;
 }
 static int handle_pad(int b) {
     for (int i = 0; i < HK_COUNT; i++)
-        if (i != HK_REWIND && hotpad[i] >= 0 && b == hotpad[i]) return do_hotkey(i);
+        if (i != HK_REWIND && i != HK_FAST && hotpad[i] >= 0 && b == hotpad[i]) return do_hotkey(i);
     return 1;
 }
 
@@ -767,19 +807,19 @@ int main(int argc, char **argv) {
 #endif
 
     win = SDL_CreateWindow("Egg Island", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                           picture_width() * set.scale, 240 * set.scale,
+                           (256 + 2 * format_margin()) * set.scale, 240 * set.scale,
                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
                            | (set.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_SetWindowMinimumSize(win, 512, 400);
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | (set.vsync ? SDL_RENDERER_PRESENTVSYNC : 0));
     if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, WS_WIDTH, 240);
+    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, WS_WIDTH_MAX, 240);
     SDL_SetTextureScaleMode(tex, set.filter == 2 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
     if (!set.fullscreen) { size_window(); SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED); }
 
     /* NES options: the sprite limit first, so ws_enable remembers it for when widescreen goes off */
     nes.opt_no_sprite_limit = !set.flicker;
-    if (set.widescreen) ws_enable(&nes, ws_line_buf, 1);
+    update_width();
     apply_overclock();
     apply_rewind();
     apply_gameplay_options();
@@ -847,16 +887,26 @@ int main(int argc, char **argv) {
         }
         if (!running) break;
 
+        {   /* auto: the window's shape changed (or the format); in the pause menu the frozen picture follows */
+            static int shown_width;
+            update_width();
+            if (mode == M_PAUSE && shown_width && shown_width != picture_width()) redraw_paused();
+            shown_width = picture_width();
+        }
+
         if (mode == M_PLAY) {
             double ft0 = (double)(SDL_GetPerformanceCounter() - t0) / freq;
-            if (rewind_held(gc)) rewind_frame();
+            if (set.rewind && hotkey_held(gc, HK_REWIND)) rewind_frame();
             else {
                 if (rewinding) { rewinding = 0; set_title(); }
-                nes.pad[0] = read_pad(gc);
-                nes_run_frame(&nes);
-                if (++session_frames >= SESSION_FRAMES) session_save();
-                if (set.rewind) rewind_push(&nes);
-                queue_audio();
+                int fast = hotkey_held(gc, HK_FAST);         /* fast forward: several frames, no sound */
+                for (int i = 0; i < (fast ? FAST_SPEED : 1); i++) {
+                    nes.pad[0] = read_pad(gc);
+                    nes_run_frame(&nes);
+                    if (++session_frames >= SESSION_FRAMES) session_save();
+                    if (set.rewind) rewind_push(&nes);
+                    if (fast) nes.apu.buf_len = 0; else queue_audio();
+                }
             }
             upload_frame();
             double ft1 = (double)(SDL_GetPerformanceCounter() - t0) / freq;

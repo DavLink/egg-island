@@ -50,7 +50,7 @@ static void set_title(const char *msg) {
 
 static void toggle_widescreen(HWND h) {
     widescreen ^= 1;
-    ws_enable(&nes, ws_line_buf, widescreen);
+    ws_enable(&nes, ws_line_buf, widescreen ? WS_MARGIN : 0);
     bmi.bmiHeader.biWidth = widescreen ? WS_WIDTH : 256;
     RECT r = {0, 0, bmi.bmiHeader.biWidth * SCALE, 240 * SCALE};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
