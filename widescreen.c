@@ -574,7 +574,12 @@ static void track_level(NES *n, const uint8_t *s) {
         }
         n->ws_level_ok = 1;
         if (cam_y != n->ws_first_cam_y) n->ws_vscroll = 1;
-    } else if (s[RAM_STATE] != STATE_FADE) n->ws_level_ok = 0;          /* map, title, menus: no level */
+    } else if (s[RAM_STATE] != STATE_FADE) {        /* map, title, menus: no level */
+        n->ws_level_ok = 0;
+        /* and no section wall: back in the same stage after a death (same area) the old wall would shift the view
+         * through the fade in, until the first play frame drops it (an 8 px jump) */
+        ws_sec_armed = -1;
+    }
 }
 
 /* The game clears the lock bits and sets them again every frame (bank B $AAB4); on a lag frame the snapshot can

@@ -135,7 +135,7 @@ int  ws_selftest(NES *n);                    /* per mille of playfield pixels th
 enum { WS_HOOK, WS_WSHOOK, WS_WSJUMP, WS_IMM, WS_OPTJUMP, WS_OPTIMM };
 
 /* Gameplay options (launcher Gameplay tab), applied by the opt* patches of ws_patches.txt. 0 = original game. */
-void opt_frame(NES *n);                         /* before every frame: max lives */
+void opt_frame(NES *n);                         /* before every frame: the lives' ones digit (ws_hooks.c) */
 extern int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items, opt_all_stages, opt_skip_eggs, opt_egg_choice;
 typedef struct { uint8_t bank, kind; uint16_t addr; void (*fn)(void); } WsPatch;
 extern const WsPatch ws_patches[];

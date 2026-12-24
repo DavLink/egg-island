@@ -122,14 +122,9 @@ int opt_inf_energy, opt_inf_lives, opt_big_inventory, opt_start_items;
  * costs energy) and continues at $D037. */
 uint16_t opt_EnergyDrain(NES *n) { (void)n; return opt_inf_energy ? 0xD037 : 0; }
 
-/* bank A $BCF1 DEC $07D2: a life is lost after a death. Max lives skips it, continues at $BCF4. */
-uint16_t opt_LifeLost(NES *n) { (void)n; return opt_inf_lives ? 0xBCF4 : 0; }
-
-/* Max lives: before every frame the lives ($07D2) are set to the cap, 9 or 99 with large inventory (the caps of
- * the CMP patches), so a new game, a loaded state or turning the option on shows it at once. */
-void opt_frame(NES *n) {
-    if (opt_inf_lives) n->ram[0x07D2] = opt_big_inventory ? 99 : 9;
-}
+/* Start with max lives (opt_inf_lives): the two LDA #$03 before STA $07D2, new game (bank F $E0A7) and game
+ * over (bank A $BD69), load 9 instead, or 99 with large inventory (optimm in ws_patches.txt). Lives are then lost
+ * and won as usual. */
 
 /* bank A $B8D3: the item list queues the count as a 1-tile PPU string (length 1, tile $30 + count, then the
  * $00 terminator) in the buffer at $0480,X; the address (row of the item, column 11) is already queued. The
@@ -158,15 +153,27 @@ uint16_t opt_TwoDigitCount(NES *n) {
 
 /* Lives counter ($07D2) in the HUD: the stage ($CF31) and the island map ($B7F1) build it from two sprite
  * slots, 6 the life icon (tile $11, 12 px left of the digit) and 7 the digit (tile $21 + 2 * lives); slots are
- * attr $0720, x $0730, y $0740, tile $0750. With large inventory lives can reach 99: from 10 on, slot 6 shows
- * the tens digit right next to the ones instead of the icon. Runs after the game wrote both slots. */
+ * attr $0720, x $0730, y $0740, tile $0750 (attr 0 = hidden). With large inventory lives can reach 99: from 10
+ * on, slot 7 shows the tens and slot 8 the ones, 8 px to its right; the icon stays where the game put it, so the
+ * count never leaves the item-select picture frame (there is room on the right, none on the left). The game only
+ * uses slots 0-7 (CopySpritesToOam copies all 16), so slot 8 is ours; opt_frame hides it when the HUD goes away
+ * or the count drops under 10. Runs after the game wrote both slots, not on every frame. */
+#define LIFE_ONES 8
 uint16_t opt_LivesHud(NES *n) {
-    uint8_t lives = n->ram[0x07D2];
-    if (!opt_big_inventory || lives < 10) return 0;
-    n->ram[0x0757] = (uint8_t)(0x21 + 2 * (lives % 10));
-    n->ram[0x0756] = (uint8_t)(0x21 + 2 * (lives / 10 % 10));
-    n->ram[0x0736] = (uint8_t)(n->ram[0x0737] - 8);
+    uint8_t *r = n->ram, lives = r[0x07D2];
+    if (!opt_big_inventory || lives < 10) { r[0x0720 + LIFE_ONES] = 0; return 0; }
+    r[0x0720 + LIFE_ONES] = r[0x0727];                   /* ones: like the game's digit, 8 px to the right */
+    r[0x0730 + LIFE_ONES] = (uint8_t)(r[0x0737] + 8);
+    r[0x0740 + LIFE_ONES] = r[0x0747];
+    r[0x0750 + LIFE_ONES] = (uint8_t)(0x21 + 2 * (lives % 10));
+    r[0x0757] = (uint8_t)(0x21 + 2 * (lives / 10 % 10));
     return 0;
+}
+
+/* before every frame: the ones digit goes when the lives HUD does (slot 7 hidden) or under 10 lives */
+void opt_frame(NES *n) {
+    uint8_t *r = n->ram;
+    if (r[0x0720 + LIFE_ONES] && (!r[0x0727] || !opt_big_inventory || r[0x07D2] < 10)) r[0x0720 + LIFE_ONES] = 0;
 }
 
 /* Start with 9 of each item (the game's own maximum): the five counters $07C8-$07CC are cleared on a new game (bank A $A825-$A833)

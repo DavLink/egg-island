@@ -420,8 +420,9 @@ static const char *const tr_es[][2] = {
     { "Difficulty", "Dificultad" },
     { "Infinite energy", "Energ\xC3\xAD" "a infinita" },
     { "time bars don't drain", "la barra de tiempo no baja" },
-    { "Max lives", "Vidas al m\xC3\xA1" "ximo" },
-    { "always 9, or 99 with large inventory", "siempre 9, o 99 con inventario grande" },
+    { "Start with max lives", "Empezar con vidas al m\xC3\xA1" "ximo" },
+    { "9, or 99 with large inventory", "9, o 99 con inventario grande" },
+    { "On a new game and after a game over. Lives are lost as usual.", "Al empezar una partida y tras un game over. Las vidas se pierden como siempre." },
     { "Fast forward (hold)", "Acelerar (mant\xC3\xA9" "n)" },
     { "Items", "Objetos" },
     { "Large inventory", "Inventario grande" },
@@ -1492,7 +1493,8 @@ static MenuAction tab_enhancements(MenuModel *m) {
     y += paragraph(CX, y, CW, 12.5f, C_MUTED, "Optional changes to the original game, each off by default.", 20) + 4;
     card_begin(&y, "Difficulty");
     ch |= option_row(&y, "Infinite energy", "time bars don't drain", &s->inf_energy, 1);
-    ch |= option_row(&y, "Max lives", "always 9, or 99 with large inventory", &s->inf_lives, 0);
+    tip("On a new game and after a game over. Lives are lost as usual.");
+    ch |= option_row(&y, "Start with max lives", "9, or 99 with large inventory", &s->inf_lives, 0);
     card_end(&y);
     card_begin(&y, "Items");
     tip("Up to 99 of each item and of lives, shown with two digits on the HUD and the island map.");
