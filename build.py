@@ -45,7 +45,7 @@ DEJAVU_URL = ("https://github.com/dejavu-fonts/dejavu-fonts/releases/download/ve
               "dejavu-fonts-ttf-2.37.tar.bz2")
 
 # ---- what goes into each program ---------------------------------------------------------------------
-CORE = ["cpu.c", "nes.c", "apu.c", "widescreen.c", "ws_hooks.c", "rewind.c", "gen/ws_table.c"]   # in every program
+CORE = ["cpu.c", "nes.c", "apu.c", "widescreen.c", "ws_hooks.c", "rewind.c", "savefile.c", "gen/ws_table.c"]   # in every program
 CFLAGS = ["-O2", "-Wall", "-Wno-unused-parameter"]
 WIN_TARGET = ["-target", "x86_64-windows-gnu"]
 WIN_ICON = ["egg.rc"]                                  # the egg logo as the .exe icon (zig compiles .rc files)

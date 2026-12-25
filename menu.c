@@ -388,8 +388,8 @@ static const char *const tr_es[][2] = {
     { "ROM verified", "ROM verificada" },
     { "Play Game", "Jugar" },
     { "Saved %s", "Guardado %s" },
-    { "No save state yet", "A\xC3\xBA" "n no hay partida guardada" },
-    { "Continue from save state", "Continuar partida guardada" },
+    { "No save state yet", "A\xC3\xBAn no hay estado guardado" },
+    { "Continue from save state", "Cargar estado guardado" },
     { "Exit", "Salir" },
     { "Paused", "En pausa" },
     { "Esc to resume", "Esc para continuar" },
@@ -512,12 +512,42 @@ static const char *const tr_es2[][2] = {
     { "Resume last session", "Reanudar \xC3\xBA" "ltima sesi\xC3\xB3" "n" },
     { "Interrupted %s", "Interrumpida %s" },
     { "Update available", "Actualizaci\xC3\xB3" "n disponible" },
-    { "Egg Island v%s is available (you have v%s). Download and install it now? Your settings and save states are kept.", "Egg Island v%s est\xC3\xA1" " disponible (tienes la v%s). \xC2\xBF" "Descargarla e instalarla ahora? Se conservan tus ajustes y partidas guardadas." },
+    { "Egg Island v%s is available (you have v%s). Download and install it now? Your settings and save states are kept.", "Egg Island v%s est\xC3\xA1" " disponible (tienes la v%s). \xC2\xBF" "Descargarla e instalarla ahora? Se conservan tus ajustes, estados y partidas guardadas." },
     { "Download and install", "Descargar e instalar" },
     { "Not now", "Ahora no" },
     { "Couldn't reach GitHub. Check the internet connection.", "No se pudo conectar con GitHub. Revisa la conexi\xC3\xB3" "n a internet." },
     { "The download failed.", "La descarga fall\xC3\xB3" "." },
     { "Can't replace the program's files (no write access, or a file is in use).", "No se pueden reemplazar los archivos del programa (sin permiso de escritura o un archivo est\xC3\xA1" " en uso)." },
+    { "Save files", "Partidas guardadas" },
+    { "autosave", "autoguardado" },
+    { "autosave after each stage", "autoguardado tras cada nivel" },
+    { "Three save files in the launcher, saved by themselves after every stage. After a game over you get back the items and lives you had when you reached the island (at least 3 lives). Save states don't change.", "Tres partidas en el launcher, que se guardan solas tras cada nivel. Tras un game over recuperas los objetos y las vidas que ten\xC3\xAD" "as al llegar a la isla (como m\xC3\xADnimo 3 vidas). Los estados guardados no cambian." },
+    { "Island %d \xC2\xB7 %s", "Isla %d \xC2\xB7 %s" },
+    { "%d lives \xC2\xB7 %s", "%d vidas \xC2\xB7 %s" },
+    { "New game", "Partida nueva" },
+    { "Empty file %d", "Archivo %d vac\xC3\xADo" },
+    { "Can't be loaded", "No se puede cargar" },
+    { "From another version of Egg Island", "De otra versi\xC3\xB3n de Egg Island" },
+    { "Undo", "Deshacer" },
+    { "Delete", "Borrar" },
+    { "Sure?", "\xC2\xBFSeguro?" },
+    { "Put back the save before the last one.", "Recupera el guardado anterior al \xC3\xBAltimo." },
+    { "Deletes this save file and its backup.", "Borra esta partida y su copia." },
+    { "Played %u h %02u min", "Jugado: %u h %02u min" },
+    { "Played %u h %02u min \xC2\xB7 experimental options", "Jugado: %u h %02u min \xC2\xB7 opciones experimentales" },
+    { "File %d \xC2\xB7 autosave on", "Partida %d \xC2\xB7 autoguardado activo" },
+    { "This game has no save file", "Esta partida no tiene archivo" },
+    { "File %d saved", "Partida %d guardada" },
+    { "Couldn't save file %d", "No se pudo guardar la partida %d" },
+    { "Items and lives from the start of the island", "Objetos y vidas del inicio de la isla" },
+    { "Fern", "Helechos" },
+    { "Lake", "Lago" },
+    { "Desert", "Desierto" },
+    { "Ice", "Hielo" },
+    { "Cave", "Cueva" },
+    { "Cloud", "Nubes" },
+    { "Volcano", "Volc\xC3\xA1n" },
+    { "Dinosaur", "Dinosaurio" },
 };
 static const char *T(const char *s) {
     if (!cur_lang || !s) return s;
@@ -1260,6 +1290,130 @@ static MenuAction header(MenuModel *m) {
     return act;
 }
 
+/* ---- save files ---------------------------------------------------------------------------------------- */
+
+static const char *const island_names[8] = { "Fern", "Lake", "Desert", "Ice", "Cave", "Cloud", "Volcano", "Dinosaur" };
+static SDL_Texture *thumb_tex[MENU_FILES];
+static unsigned thumb_gen[MENU_FILES];
+static SDL_Renderer *thumb_ren;                      /* the renderer the pictures belong to */
+static int file_menu = -1, file_confirm;             /* the file whose options are open; 1 undo / 2 delete: click again */
+static char file_tip[160];
+
+static void free_thumbs(void) {
+    for (int i = 0; i < MENU_FILES; i++) { if (thumb_tex[i]) SDL_DestroyTexture(thumb_tex[i]); thumb_tex[i] = NULL; }
+    thumb_ren = NULL;
+}
+static SDL_Texture *file_thumb(int i, const FileCard *f) {
+    if (thumb_ren != ren) free_thumbs();
+    thumb_ren = ren;
+    if (!f->thumb) return NULL;
+    if (!thumb_tex[i]) {
+        thumb_tex[i] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 64, 60);
+        if (!thumb_tex[i]) return NULL;
+        SDL_SetTextureScaleMode(thumb_tex[i], SDL_ScaleModeLinear);
+        thumb_gen[i] = 0;
+    }
+    if (thumb_gen[i] != f->gen) { SDL_UpdateTexture(thumb_tex[i], NULL, f->thumb, 64 * 4); thumb_gen[i] = f->gen; }
+    return thumb_tex[i];
+}
+
+/* One save file: a click plays it (an empty one starts a new game); "..." opens Undo and Delete, which ask for a
+ * second click. */
+static MenuAction file_card(MenuModel *m, int i, Box b) {
+    const FileCard *f = &m->files[i];
+    MenuAction act = MA_NONE;
+    char l1[96], l2[96], buf[96];
+    int open = file_menu == i && f->state != 0 && m->rom_ok;
+    int usable = m->rom_ok && f->state != 2;
+    Box opt = { b.x + b.w - 30, b.y + (b.h - 24) / 2, 24, 24 };
+    int has_opt = m->rom_ok && f->state != 0 && !open, over_opt = has_opt && mouse_in(opt);
+    W w = { -1, 0, 0, 0 };
+    if (usable && !open) w = widget(b);
+    face(b, usable || open ? ST_PLAIN : ST_OFF, w.hot && !over_opt, 9);
+    if (m->last_file == i + 1 && f->state == 1) stroke_rr(b, 9, 2, C_BLUE);
+
+    float th = b.h - 10, tw = th * 64 / 60;          /* the island map when it was saved */
+    Box t = { b.x + 5, b.y + 5, tw, th };
+    SDL_Texture *tx = f->state == 1 ? file_thumb(i, f) : NULL;
+    if (tx) {
+        SDL_FRect d = { px_x(t.x), px_y(t.y), t.w * S, t.h * S };
+        SDL_RenderCopyF(ren, tx, NULL, &d);
+        stroke_rr(t, 2, 1, 0x330F172A);
+    } else {
+        fill_rr(t, 5, 0xFFF1F5F9, 0xFFE2E8F0);
+        stroke_rr(t, 5, 1, C_LINE);
+        label(t.x + t.w / 2, t.y + t.h / 2, 17, 0, C_MUTED, f->state == 2 ? "!" : "+", 1);
+    }
+    char num[4];
+    snprintf(num, sizeof num, "%d", i + 1);
+    circle(b.x + 3, b.y + 3, 7.5f, m->last_file == i + 1 && f->state == 1 ? C_BLUE : C_INK);
+    label(b.x + 3, b.y + 3, 9.5f, 1, 0xFFFFFFFF, num, 1);
+
+    float x0 = t.x + t.w + 9;
+    if (open) {                                      /* Undo / Delete / x */
+        const char *ul = file_confirm == 1 ? "Sure?" : "Undo", *dl = file_confirm == 2 ? "Sure?" : "Delete";
+        float avail = b.x + b.w - 6 - x0, size = 11;
+        float uw = f->has_backup ? text_w(size, 2, ul) + 14 : 0, dw = text_w(size, 2, dl) + 14;
+        if (uw + dw + 24 + 12 > avail) { size = 10; uw = f->has_backup ? text_w(size, 2, ul) + 12 : 0; dw = text_w(size, 2, dl) + 12; }
+        float by = b.y + (b.h - 24) / 2, bx = x0;
+        if (f->has_backup) {
+            Box ub = { bx, by, uw, 24 };
+            if (mouse_in(ub)) { tip_text = "Put back the save before the last one."; tip_anchor = ub; }
+            if (button(ub, file_confirm == 1 ? ST_DANGER : ST_PLAIN, ul, size, 2, NULL, IC_NONE)) {
+                if (file_confirm == 1) { *m->file_sel = i; act = MA_FILE_UNDO; file_menu = -1; }
+                else file_confirm = 1;
+            }
+            bx += uw + 6;
+        }
+        Box db = { bx, by, dw, 24 };
+        if (mouse_in(db)) { tip_text = "Deletes this save file and its backup."; tip_anchor = db; }
+        if (button(db, ST_DANGER, dl, size, 2, NULL, IC_NONE)) {
+            if (file_confirm == 2) { *m->file_sel = i; act = MA_FILE_DELETE; file_menu = -1; }
+            else file_confirm = 2;
+        }
+        Box cb = { b.x + b.w - 6 - 24, by, 24, 24 };
+        if (button(cb, ST_PLAIN, "\xC3\x97", 13, 1, NULL, IC_NONE)) file_menu = -1;
+        return act;
+    }
+
+    float tw0 = (has_opt ? opt.x : b.x + b.w) - x0 - 6;
+    if (f->state == 1) {
+        int is = f->island >= 1 && f->island <= 8;
+        snprintf(l1, sizeof l1, T("Island %d \xC2\xB7 %s"), f->island, is ? T(island_names[f->island - 1]) : "?");
+        snprintf(l2, sizeof l2, T("%d lives \xC2\xB7 %s"), f->lives, f->when);
+    } else if (f->state == 0) {
+        snprintf(l1, sizeof l1, "%s", T("New game"));
+        snprintf(l2, sizeof l2, T("Empty file %d"), i + 1);
+    } else {
+        snprintf(l1, sizeof l1, "%s", T("Can't be loaded"));
+        snprintf(l2, sizeof l2, "%s", T("From another version of Egg Island"));
+    }
+    uint32_t ink = usable ? C_INK : C_OFFTXT;
+    float bar = f->state == 1 ? 6 : 0;
+    ellipsize(buf, sizeof buf, l1, 12.5f, 1, tw0);
+    label(x0, b.y + (b.h - bar) * 0.32f + 1, 12.5f, 1, ink, buf, 0);
+    ellipsize(buf, sizeof buf, l2, 10.5f, 0, tw0);
+    label(x0, b.y + (b.h - bar) * 0.66f + 1, 10.5f, 0, usable ? C_MUTED : C_OFFTXT, buf, 0);
+    if (f->state == 1) {                             /* how far: islands done plus this island's cleared nodes */
+        float k = ((f->island - 1) + (f->nodes ? (float)f->cleared / f->nodes : 0)) / 8;
+        if (k < 0) k = 0;
+        if (k > 1) k = 1;
+        Box track = { x0, b.y + b.h - 8, tw0, 3 }, done = { x0, b.y + b.h - 8, tw0 * k, 3 };
+        fill_rr(track, 1.5f, 0xFFE2E8F0, 0xFFE2E8F0);
+        if (done.w > 0.5f) fill_rr(done, 1.5f, C_GREEN, C_GREEN);
+        if (w.hot && !over_opt) {
+            snprintf(file_tip, sizeof file_tip, T(f->experimental ? "Played %u h %02u min \xC2\xB7 experimental options"
+                                                                  : "Played %u h %02u min"),
+                     f->play_minutes / 60, f->play_minutes % 60);
+            tip_text = file_tip; tip_anchor = b;
+        }
+    }
+    if (has_opt && button(opt, ST_PLAIN, "\xE2\x80\xA6", 12, 1, NULL, IC_NONE)) { file_menu = i; file_confirm = 0; }
+    else if (w.hit && !over_opt) { *m->file_sel = i; act = MA_FILE_PLAY; }
+    if (w.focus) focus_ring(b, 9);
+    return act;
+}
+
 static MenuAction left_launcher(MenuModel *m) {
     MenuAction act = MA_NONE;
     float x = LEFT.x + 14, w = LEFT.w - 28, y = LEFT.y + 16;
@@ -1300,13 +1454,27 @@ static MenuAction left_launcher(MenuModel *m) {
         if (button(rs, ST_GLOSS, "Resume last session", 14, 1, sub, IC_PLAY)) act = MA_RESUME_SESSION;
         y += 62;
     }
-    Box play = { x, y, w, sess ? 40 : 46 };
-    if (button(play, !m->rom_ok ? ST_OFF : sess ? ST_PLAIN : ST_GLOSS, "Play Game", sess ? 13 : 16, 1, NULL, IC_PLAY))
-        act = MA_PLAY;
-    y += sess ? 50 : 56;
+    if (m->set->save_files && m->files) {           /* the save files take the place of Play Game */
+        float ch = sess ? 42 : 48, gap = sess ? 6 : 8;
+        label(x + 2, y + 7, 11.5f, 2, C_HEAD, "Save files", 0);
+        label(x + w - 2, y + 7, 10.5f, 0, C_MUTED, "autosave", 2);
+        y += 18;
+        for (int i = 0; i < MENU_FILES; i++) {
+            Box fb = { x, y, w, ch };
+            MenuAction a = file_card(m, i, fb);
+            if (a) act = a;
+            y += ch + gap;
+        }
+        y += 2;
+    } else {
+        Box play = { x, y, w, sess ? 40 : 46 };
+        if (button(play, !m->rom_ok ? ST_OFF : sess ? ST_PLAIN : ST_GLOSS, "Play Game", sess ? 13 : 16, 1, NULL, IC_PLAY))
+            act = MA_PLAY;
+        y += sess ? 50 : 56;
+    }
     if (m->has_state) snprintf(sub, sizeof sub, T("Saved %s"), m->state_time);
     else snprintf(sub, sizeof sub, "%s", T("No save state yet"));
-    Box cont = { x, y, w, 50 };
+    Box cont = { x, y, w, m->set->save_files ? (sess ? 36 : 42) : 50 };
     if (button(cont, m->rom_ok && m->has_state ? ST_PLAIN : ST_OFF, "Continue from save state", 12.5f, 1, sub, IC_SAVE))
         act = MA_CONTINUE;
 
@@ -1343,6 +1511,15 @@ static MenuAction left_pause(MenuModel *m) {
     y += 60;
     Box rs = { x, y, w, 36 };
     if (button(rs, ST_PLAIN, "Reset game", 12.5f, 2, NULL, IC_REFRESH)) act = MA_RESET_GAME;
+    if (m->set->save_files) {
+        char t[96];
+        y += 36 + 16;
+        if (m->linked_file) snprintf(t, sizeof t, T("File %d \xC2\xB7 autosave on"), m->linked_file);
+        else snprintf(t, sizeof t, "%s", T("This game has no save file"));
+        circle(x + 6, y, 4, m->linked_file ? C_GREEN : 0xFF94A3B8);
+        ellipsize(sub, sizeof sub, t, 11, 0, w - 16);
+        label(x + 16, y, 11, 0, C_BODY, sub, 0);
+    }
 
     Box ex = { x, LEFT.y + LEFT.h - 14 - 34, w, 34 };     /* ends the game: back to the launcher */
     if (button(ex, ST_PLAIN, "Exit game", 12.5f, 2, NULL, IC_EXIT)) act = MA_QUIT_TO_LAUNCHER;
@@ -1492,6 +1669,9 @@ static MenuAction tab_enhancements(MenuModel *m) {
     float y = RIGHT.y + 58;
     y += paragraph(CX, y, CW, 12.5f, C_MUTED, "Optional changes to the original game, each off by default.", 20) + 4;
     card_begin(&y, "Difficulty");
+    tip("Three save files in the launcher, saved by themselves after every stage. After a game over you get back the "
+        "items and lives you had when you reached the island (at least 3 lives). Save states don't change.");
+    ch |= option_row(&y, "Save files", "autosave after each stage", &s->save_files, 1);
     ch |= option_row(&y, "Infinite energy", "time bars don't drain", &s->inf_energy, 1);
     tip("On a new game and after a game over. Lives are lost as usual.");
     ch |= option_row(&y, "Start with max lives", "9, or 99 with large inventory", &s->inf_lives, 0);
@@ -1720,6 +1900,7 @@ void menu_open(int paused) {
     ui.listen = -1; ui.active = -1; ui.drag = -1;
     in.pressed = in.released = in.held = 0;
     in.nav = in.adj = in.activate = in.tabstep = 0;
+    file_menu = -1;
 }
 
 static void nav(int d, int horizontal) {
@@ -1800,7 +1981,15 @@ MenuAction menu_event(MenuModel *m, const SDL_Event *e) {
             break;
         case SDL_CONTROLLER_BUTTON_START:
             if (m->paused) return MA_RESUME;
-            if (m->rom_ok) return m->has_session ? MA_RESUME_SESSION : MA_PLAY;
+            if (!m->rom_ok) break;
+            if (m->has_session) return MA_RESUME_SESSION;
+            if (m->set->save_files && m->files) {    /* the file played last (or the first) */
+                int f = m->last_file >= 1 && m->last_file <= MENU_FILES ? m->last_file - 1 : 0;
+                if (m->files[f].state == 2) break;
+                *m->file_sel = f;
+                return MA_FILE_PLAY;
+            }
+            return MA_PLAY;
             break;
         }
         break;
@@ -1902,8 +2091,10 @@ MenuAction menu_draw(MenuModel *m, SDL_Renderer *r, SDL_Texture *frame, const SD
     return act;
 }
 
+const char *menu_tr(const char *s) { return T(s); }
+
 void menu_quit(void) {
-    free_fonts(); free_pics();
+    free_fonts(); free_pics(); free_thumbs();
     if (ss_tex) SDL_DestroyTexture(ss_tex);
     ss_tex = NULL;
 }

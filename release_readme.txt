@@ -69,6 +69,18 @@ The Fixes tab lifts the NES's limits, and both are on by default:
 Widescreen always uses both.
 
 
+SAVE FILES
+----------
+"Save files" in the Enhancements tab (off by default) puts three games in
+the launcher instead of Play Game. Each one saves by itself after every
+stage (next to the ROM: .save1, .save2, .save3) and shows the island, lives,
+date and play time. Click an empty one for a new game. The "..." button has
+Undo (back to the save before) and Delete. After a game over you get back the
+items and lives you had when you reached the island (at least 3 lives).
+Save files are separate from the F5 save state: loading a save state or
+resetting stops the autosave for that game.
+
+
 IF THE GAME CLOSES SUDDENLY
 ---------------------------
 While you play, the game keeps a session file next to the ROM (.session),

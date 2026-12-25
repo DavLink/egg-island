@@ -11,6 +11,8 @@
  * can't write next to the program). Lines:
  *   up=W  down=S  left=A  right=D  a=K  b=L  start=Return  select=Right Shift   (SDL key names)
  *   widescreen=off|16:10|auto  widescreen_hotkey=16:10|auto  scale=3  fullscreen=0  filter=sharp|stretch|smooth  vsync=1  sound=1  volume=100  sprite_flicker=0  fix_slowdown=1
+ * Save files (option, off by default): three games in <rom>.save1..3, saved by themselves after every stage
+ * (savefile.c); the launcher shows them in place of Play Game. Separate from the save state and the session.
  * Hotkeys while playing: F5 save state, F9 load state, F6 FPS counter, F7 8-sprite limit, F8 widescreen, F11 fullscreen,
  *   F2 reset, Esc pause menu, Backspace (hold) rewind, Tab (hold) fast forward. Arrows are always a second D-pad.
  * Gamepad: D-pad / left stick, A or B face buttons = A, X or Y = B, Start, Back = Select.
@@ -26,6 +28,7 @@
 #include "menu.h"
 #include "update.h"
 #include "rewind.h"
+#include "savefile.h"
 
 #ifndef EGG_VERSION
 #define EGG_VERSION "dev"
@@ -43,12 +46,20 @@ static SDL_AudioDeviceID dev;
 static int audio_started;
 
 /* the original 8-sprites-per-line flicker is off unless the player turns it on */
-static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 1, 2 };  /* the fixes start on; F8: auto */
+static const Settings default_settings = { 0, 3, 0, 0, 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 1, 2, 0 };  /* the fixes start on; F8: auto */
 static Settings set, applied;                 /* wanted, and what the window/NES currently have */
 static char cfg_path[1100], ini_path[1100], rom[1024], rom_err[200], state_path[1100], state_time[64];
 static char session_path[1100], session_time[64];   /* <rom>.session: the game in progress, kept by itself */
 static int has_session;
 static int rom_ok, has_state;
+/* save files: paths, what the launcher shows, and the game being played into one of them */
+static char file_path[SF_COUNT][1100];
+static SaveHeader file_head[SF_COUNT];
+static FileCard file_card[SF_COUNT];
+static unsigned file_gen;
+static SaveRun run;
+static int last_file, session_file, file_sel;   /* 1-3, 0 none: played last / the session's file (in the config) */
+static int run_file;                            /* 1-3: the file run saves into */
 
 #ifdef RECOMP
 void recomp_exec(NES *n, uint64_t until);
@@ -182,6 +193,9 @@ static void parse_setting(const char *k, const char *v) {
     else if (!SDL_strcasecmp(k, "rewind")) set.rewind = n != 0;
     else if (!SDL_strcasecmp(k, "show_fps")) set.show_fps = n != 0;
     else if (!SDL_strcasecmp(k, "language")) set.lang = !SDL_strcasecmp(v, "es");
+    else if (!SDL_strcasecmp(k, "save_files")) set.save_files = n != 0;
+    else if (!SDL_strcasecmp(k, "last_file")) last_file = clamp(n, 0, SF_COUNT);
+    else if (!SDL_strcasecmp(k, "session_file")) session_file = clamp(n, 0, SF_COUNT);
     else if (!SDL_strcasecmp(k, "egg_choice")) set.egg_choice = n >= 1 && n <= 8 ? n - 1 : 8;   /* 1-8 or random */
     else if (!SDL_strcasecmp(k, "flicker")) {}      /* 1.0.x always saved flicker=1: ignored, so it starts off */
     else if (!SDL_strcasecmp(k, "filter")) {
@@ -228,6 +242,8 @@ static void save_config(void) {
     fprintf(f, "visit_every_stage=%d\nskip_egg_room=%d\n", set.all_stages, set.skip_eggs);
     if (set.egg_choice < 8) fprintf(f, "egg_choice=%d\n", set.egg_choice + 1);
     else fprintf(f, "egg_choice=random\n");
+    fprintf(f, "# save files: autosave after each stage, kinder game over; the file played last, the session's file\n"
+               "save_files=%d\nlast_file=%d\nsession_file=%d\n", set.save_files, last_file, session_file);
     fclose(f);
 }
 
@@ -322,6 +338,24 @@ static void refresh_state_info(void) {
     if (has_state) strftime(state_time, sizeof state_time, "%d %b, %H:%M", localtime(&st.st_mtime));
     has_session = rom_ok && !stat(session_path, &st);
     if (has_session) strftime(session_time, sizeof session_time, "%d %b, %H:%M", localtime(&st.st_mtime));
+    file_gen++;
+    for (int i = 0; i < SF_COUNT; i++) {
+        FileCard *c = &file_card[i];
+        SaveHeader *h = &file_head[i];
+        memset(c, 0, sizeof *c);
+        if (!rom_ok) continue;
+        int r = sf_read_header(file_path[i], h);
+        c->state = r == 0 ? 1 : r == -1 ? 0 : 2;
+        c->has_backup = sf_has_backup(file_path[i]);
+        if (c->state != 1) continue;
+        time_t t = (time_t)h->saved_at;
+        strftime(c->when, sizeof c->when, "%d %b, %H:%M", localtime(&t));
+        c->island = h->island; c->lives = h->lives; c->cleared = h->cleared; c->nodes = h->nodes;
+        c->experimental = (h->flags & SF_FLAG_EXPERIMENTAL) != 0;
+        c->play_minutes = h->play_seconds / 60;
+        c->thumb = h->thumb;
+        c->gen = file_gen;
+    }
 }
 
 static int try_rom(const char *path) {
@@ -341,6 +375,7 @@ static int try_rom(const char *path) {
     snprintf(rom, sizeof rom, "%s", p);
     snprintf(state_path, sizeof state_path, "%s.state", rom);
     snprintf(session_path, sizeof session_path, "%s.session", rom);
+    for (int i = 0; i < SF_COUNT; i++) snprintf(file_path[i], sizeof file_path[i], "%s.save%d", rom, i + 1);
     rom_err[0] = 0;
     rom_ok = 1;
     rom_path_remember(ini_path, rom);
@@ -493,6 +528,15 @@ static void redraw_paused(void) {
     upload_frame();
 }
 
+/* a short message over the game ("File 1 saved"), for about 2 s */
+static char osd_text[96];
+static int osd_frames;
+static void osd(const char *fmt, int n) {
+    snprintf(osd_text, sizeof osd_text, use_menu ? menu_tr(fmt) : fmt, n);
+    osd_frames = 120;
+    if (!use_menu) SDL_SetWindowTitle(win, osd_text);
+}
+
 static void present_game(void) {
     SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
@@ -506,6 +550,10 @@ static void present_game(void) {
             else SDL_SetWindowTitle(win, fps_text);
         }
     } else { nmi_trace = NULL; fps_t0 = 0; fps_text[0] = 0; }
+    if (osd_frames > 0) {
+        osd_frames--;
+        if (use_menu) menu_draw_osd(ren, dst.x + 8, dst.y + 8 + (set.show_fps && fps_text[0] ? 30 : 0), osd_text);
+    }
     SDL_RenderPresent(ren);
 }
 
@@ -628,7 +676,19 @@ static void session_drop(void) {
     has_session = 0;
 }
 
+/* the game being played saves into file n (1-3), or into none; the config remembers it for the session */
+static void link_changed(void) {
+    int f = run.linked ? run_file : 0;
+    if (f != session_file) { session_file = f; save_config(); }
+}
+static void unlink_file(void) {
+    if (!run.linked) return;
+    sf_unlink(&run);
+    link_changed();
+}
+
 static void start_game(int from_state) {
+    unlink_file();
     session_drop();
     audio_stop();
     rewind_clear();
@@ -637,11 +697,37 @@ static void start_game(int from_state) {
     if (dbg) { fprintf(dbg, "START %s at frame %ld\n", from_state ? "from save state" : "new game", dbg_frame); fflush(dbg); }
     mode = M_PLAY;
 }
+/* a save file: continue it, or a new game into it when it is empty */
+static void start_file(int i) {
+    if (i < 0 || i >= SF_COUNT || file_card[i].state == 2) return;
+    session_drop();
+    audio_stop();
+    rewind_clear();
+    nes_reset(&nes);
+    if (file_card[i].state == 1) {
+        if (sf_link_continue(&run, file_path[i], &nes)) {
+            nes_reset(&nes);
+            sf_unlink(&run);
+            SDL_SetWindowTitle(win, "Egg Island - the save file couldn't be read");
+        }
+    } else sf_link_new(&run, file_path[i]);
+    run_file = last_file = i + 1;
+    session_file = run.linked ? run_file : 0;
+    save_config();
+    if (dbg) { fprintf(dbg, "START file %d at frame %ld\n", i + 1, dbg_frame); fflush(dbg); }
+    mode = M_PLAY;
+}
+
 static void resume_session(void) {
     audio_stop();
     rewind_clear();
     nes_reset(&nes);
     if (nes_load_state(&nes, session_path)) SDL_SetWindowTitle(win, "Egg Island - the session couldn't be read");
+    sf_unlink(&run);                                 /* the session's file keeps saving (new and not saved yet: start it) */
+    if (session_file >= 1 && session_file <= SF_COUNT) {
+        run_file = session_file;
+        if (sf_link_existing(&run, file_path[session_file - 1])) sf_link_new(&run, file_path[session_file - 1]);
+    }
     session_frames = 0;
     mode = M_PLAY;
 }
@@ -664,7 +750,7 @@ static void save_state(void) {
 }
 static int load_state(void) {
     int bad = nes_load_state(&nes, state_path);
-    if (!bad) rewind_clear();
+    if (!bad) { rewind_clear(); unlink_file(); }       /* the state may be from any game: no more autosaves */
     if (dbg) { fprintf(dbg, "LOAD state at frame %ld (%s)\n", dbg_frame, bad ? "failed" : "ok"); fflush(dbg); }
     SDL_SetWindowTitle(win, bad ? "Egg Island - no saved state" : "Egg Island - state loaded");
     return !bad;
@@ -683,8 +769,17 @@ static int do_action(MenuAction a) {
     case MA_SAVE_STATE: save_state(); break;
     case MA_LOAD_STATE: if (load_state()) { audio_stop(); resume_game(); } break;
     case MA_RESET_GAME: start_game(0); break;
-    case MA_QUIT_TO_LAUNCHER: audio_stop(); rewind_clear(); session_drop(); menu_open(0); mode = M_LAUNCHER; refresh_state_info(); break;   /* Exit game */
+    case MA_QUIT_TO_LAUNCHER: audio_stop(); rewind_clear(); session_drop(); unlink_file(); menu_open(0); mode = M_LAUNCHER; refresh_state_info(); break;   /* Exit game */
     case MA_RESUME_SESSION: if (rom_ok && has_session) resume_session(); break;
+    case MA_FILE_PLAY: if (rom_ok) start_file(file_sel); break;
+    case MA_FILE_UNDO: if (file_sel >= 0 && file_sel < SF_COUNT) sf_undo(file_path[file_sel]); refresh_state_info(); break;
+    case MA_FILE_DELETE:
+        if (file_sel >= 0 && file_sel < SF_COUNT) {
+            sf_delete(file_path[file_sel]);
+            if (last_file == file_sel + 1) { last_file = 0; save_config(); }
+        }
+        refresh_state_info();
+        break;
     case MA_SETTINGS: settings_changed(); break;
     case MA_KEYS: save_config(); break;
     case MA_RESET_KEYS: default_bindings(); save_config(); break;
@@ -736,7 +831,7 @@ static int do_hotkey(int hk) {
         if (!use_menu) return 0;
         pause_game();
         break;
-    case HK_RESET: nes_reset(&nes); rewind_clear(); break;
+    case HK_RESET: nes_reset(&nes); rewind_clear(); unlink_file(); break;
     case HK_SAVE: save_state(); break;
     case HK_LOAD: load_state(); break;
     case HK_FLICKER:
@@ -762,6 +857,23 @@ static int handle_pad(int b) {
     for (int i = 0; i < HK_COUNT; i++)
         if (i != HK_REWIND && i != HK_FAST && hotpad[i] >= 0 && b == hotpad[i]) return do_hotkey(i);
     return 1;
+}
+
+static MenuModel model(SDL_GameController *gc) {
+    MenuModel m = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
+                    gc != NULL, EGG_VERSION, &set, keymap, has_session, session_time, padmap, hotkeys, hotpad,
+                    file_card, run.linked ? run_file : 0, last_file, &file_sel };
+    return m;
+}
+
+/* after each played frame: autosave after a stage, the island's items back after a game over */
+static void file_tick(void) {
+    if (!set.save_files || !run.linked) return;
+    int r = sf_tick(&run, &nes, set.all_stages || set.skip_eggs);
+    if (r == SF_SAVED) osd("File %d saved", run_file);
+    else if (r == SF_SAVE_FAILED) osd("Couldn't save file %d", run_file);
+    else if (r == SF_RESTORED) osd("Items and lives from the start of the island", 0);
+    if (!run.linked) link_changed();                 /* another game was started from the title */
 }
 
 int main(int argc, char **argv) {
@@ -856,8 +968,7 @@ int main(int argc, char **argv) {
     double next = 0.0;
     int running = 1;
     while (running) {
-        MenuModel mm = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
-                         gc != NULL, EGG_VERSION, &set, keymap, has_session, session_time, padmap, hotkeys, hotpad };
+        MenuModel mm = model(gc);
         SDL_Event e;
         while (running && SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
@@ -903,6 +1014,7 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < (fast ? FAST_SPEED : 1); i++) {
                     nes.pad[0] = read_pad(gc);
                     nes_run_frame(&nes);
+                    file_tick();
                     if (++session_frames >= SESSION_FRAMES) session_save();
                     if (set.rewind) rewind_push(&nes);
                     if (fast) nes.apu.buf_len = 0; else queue_audio();
@@ -913,8 +1025,7 @@ int main(int argc, char **argv) {
             present_game();
             debug_frame(ft0, ft1, (double)(SDL_GetPerformanceCounter() - t0) / freq, mode);
         } else {
-            MenuModel m2 = { mode == M_PAUSE, rom_ok, rom, rom_err[0] ? rom_err : NULL, has_state, state_time,
-                             gc != NULL, EGG_VERSION, &set, keymap, has_session, session_time, padmap, hotkeys, hotpad };
+            MenuModel m2 = model(gc);
             SDL_Rect src = { 0, 0, frame_w, 240 }, dst = picture_rect(frame_w);
             MenuAction a = menu_draw(&m2, ren, mode == M_PAUSE ? tex : NULL, &src, &dst);
             SDL_RenderPresent(ren);

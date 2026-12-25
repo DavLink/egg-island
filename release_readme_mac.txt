@@ -29,4 +29,16 @@ inside the app on macOS yet.
 WHERE THINGS ARE SAVED
 ----------------------
   ~/Library/Application Support/EggIsland/egg_island.cfg   settings and keys
-  next to your ROM                                         save states
+  next to your ROM                                         save states, save files
+
+
+SAVE FILES
+----------
+"Save files" in the Enhancements tab (off by default) puts three games in
+the launcher instead of Play Game. Each one saves by itself after every
+stage (next to the ROM: .save1, .save2, .save3) and shows the island, lives,
+date and play time. Click an empty one for a new game. The "..." button has
+Undo (back to the save before) and Delete. After a game over you get back the
+items and lives you had when you reached the island (at least 3 lives).
+Save files are separate from the save state (F5/F9): loading a save state or
+resetting stops the autosave for that game.

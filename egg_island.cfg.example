@@ -44,3 +44,7 @@ visit_every_stage=0
 skip_egg_room=0
 # egg taken when the egg room is skipped: 1-8 or random
 egg_choice=random
+# save files: three autosaved games in the launcher (1 = on); the file played last, the session's file
+save_files=0
+last_file=0
+session_file=0

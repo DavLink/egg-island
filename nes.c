@@ -426,7 +426,7 @@ void rom_path_remember(const char *ini, const char *rom) {
 
 /* Written to <path>.tmp, forced to the disk, then renamed over <path>: a crash or a power cut leaves either the
  * old file or the new one, never a half-written one (the session file depends on this). */
-int nes_save_state(NES *n, const char *path) {
+int nes_save_state_ex(NES *n, const char *path, const void *head, size_t head_len) {
     char tmp[1200];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
@@ -435,7 +435,8 @@ int nes_save_state(NES *n, const char *path) {
     copy = *n;
     copy.prg = NULL; copy.chr = NULL; copy.apu.buf_len = 0;
     uint32_t magic = STATE_MAGIC, size = sizeof copy;
-    int ok = fwrite(&magic, 4, 1, f) == 1 && fwrite(&size, 4, 1, f) == 1 && fwrite(&copy, sizeof copy, 1, f) == 1
+    int ok = (!head_len || fwrite(head, head_len, 1, f) == 1)
+             && fwrite(&magic, 4, 1, f) == 1 && fwrite(&size, 4, 1, f) == 1 && fwrite(&copy, sizeof copy, 1, f) == 1
              && fflush(f) == 0;
 #ifdef _WIN32
     ok = ok && _commit(_fileno(f)) == 0;
@@ -451,6 +452,8 @@ int nes_save_state(NES *n, const char *path) {
     if (!ok) { remove(tmp); return -1; }
     return 0;
 }
+int nes_save_state(NES *n, const char *path) { return nes_save_state_ex(n, path, NULL, 0); }
+size_t nes_state_file_size(void) { return 8 + sizeof(NES); }
 /* Snapshots for rewind: the machine (without the APU's sample buffer) and the widescreen state, not the
  * picture or the per-line render data, which the next frame rewrites. */
 #define SNAP_A_END   (offsetof(NES, apu) + offsetof(APU, buf))
@@ -479,12 +482,13 @@ void nes_restore(NES *n, const uint8_t *in) {
     n->apu.buf_len = 0;
 }
 
-int nes_load_state(NES *n, const char *path) {
+int nes_load_state(NES *n, const char *path) { return nes_load_state_at(n, path, 0); }
+int nes_load_state_at(NES *n, const char *path, long offset) {
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
     uint32_t magic = 0, size = 0;
     static NES tmp;
-    if (fread(&magic, 4, 1, f) != 1 || fread(&size, 4, 1, f) != 1 || magic != STATE_MAGIC || size != sizeof tmp
+    if (fseek(f, offset, SEEK_SET) != 0 || fread(&magic, 4, 1, f) != 1 || fread(&size, 4, 1, f) != 1 || magic != STATE_MAGIC || size != sizeof tmp
         || fread(&tmp, sizeof tmp, 1, f) != 1) { fclose(f); return -1; }
     fclose(f);
     tmp.prg = n->prg; tmp.prg_size = n->prg_size; tmp.chr = n->chr; tmp.chr_size = n->chr_size;

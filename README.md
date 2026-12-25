@@ -44,6 +44,7 @@ Download `EggIsland-<version>-macos.zip`, unzip it and move **EggIsland.app** wh
 - **Widescreen (F8): 16:10 (384×240) or Auto.** 16:10 shows 64 more pixels on each side, drawn from the level data; Auto follows the shape of the window (272 to 470 pixels wide), so a maximized window or a fullscreen has no bars. The maps fill the width too, with their sea and waves. Enemies and items spawn early enough to slide in, and the busier screens get extra CPU time, so nothing slows down.
 - **Launcher and pause menu.** All the settings are in one place, they apply immediately and they're saved.
 - **Save states.** F5 saves, F9 loads (RB / R3 on a gamepad).
+- **Save files** (optional, Enhancements tab). Three games in the launcher, each saved by itself after every stage, with the island map, lives and play time. After a game over you keep the items and lives you had when you reached the island.
 - **FPS counter** (optional, General tab or F6): frames shown per second, and frames per second the game itself keeps up with.
 - **Rewind** (optional, General tab). Hold Backspace, or LB on a gamepad, to go back up to 20 seconds.
 - **Fast forward.** Hold Tab to play at 4× speed, without sound.
@@ -58,7 +59,7 @@ The launcher and the Esc menu have the same tabs:
 | Tab | What's there |
 |---|---|
 | **General** | Widescreen, window size (2×/3×/4×/fullscreen), pixel scaling (sharp/stretch/smooth), VSync, sound, volume, sprite flicker |
-| **Enhancements** | Optional changes, all off by default: infinite energy, start with max lives (9, or 99 with large inventory), large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
+| **Enhancements** | Optional changes, all off by default: **Save files** (three autosaved games in the launcher, kinder game over), infinite energy, start with max lives (9, or 99 with large inventory), large inventory (up to 99 of each item and lives), start with 9 of each item. **Visit every stage:** the boss runs away on the island map until its stage is the last one left, so one run plays all 80 stages, and warp keys give a 1-up instead of skipping an island. **Skip the egg room:** go straight to the map, taking egg 1–8 or a random one. |
 | **Updates** | "Search updates" checks the latest GitHub release, asks, then downloads and installs it (settings and save states are kept) and offers a restart. |
 | **Fixes** | On by default: **No slowdown** (extra CPU time so busy scenes keep full speed) and **No sprite flicker** (no 8-sprites-per-line limit). Both are always on in widescreen. |
 | **Controls** | Remap the NES buttons and every hotkey, on the keyboard and the gamepad |
@@ -130,6 +131,7 @@ Everything generated from your ROM (`gen/`, `build/`, `out/`) stays on your mach
 | `widescreen.c` | The extra columns: drawn line by line from the level data, with objects, camera locks and section walls |
 | `ws_patches.txt`, `ws_hooks.c` | Widescreen and gameplay options, applied by game address: changed operands and hooks into the game's own routines, used by both cores |
 | `menu.c` | Launcher and pause menu |
+| `savefile.c` | Save files: autosave after each stage, the island's items and lives after a game over |
 | `game_ram.h` | Names for the game RAM the port reads |
 | `oracle.c` | Checks replacement routines against the original on a copy of the machine |
 | `play_sdl.c`, `play_win32.c` | Front ends |

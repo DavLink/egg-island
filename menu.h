@@ -26,6 +26,7 @@ typedef struct {
     int lang;           /* launcher language: 0 English, 1 Spanish */
     int fix_vscroll;    /* 4:3: redraw the half-drawn top/bottom rows while scrolling vertically (always on in widescreen) */
     int last_wide;      /* 1 or 2: the format the widescreen hotkey turns on */
+    int save_files;     /* three save files in the launcher, saved after every stage; kinder game over */
 } Settings;
 
 #define MENU_BTN_COUNT 8   /* NES buttons in $4016 order: A B Select Start Up Down Left Right */
@@ -47,8 +48,19 @@ typedef enum {
     MA_KEYS,            /* keymap changed: save it */
     MA_RESET_KEYS, MA_RESET_SETTINGS,
     MA_SEARCH_UPDATES, MA_INSTALL_UPDATE, MA_RESTART,  /* launcher: self-update (update.c) */
-    MA_RESUME_SESSION   /* launcher: continue the game that was interrupted */
+    MA_RESUME_SESSION,  /* launcher: continue the game that was interrupted */
+    MA_FILE_PLAY, MA_FILE_UNDO, MA_FILE_DELETE   /* launcher: save file *file_sel (0-2) */
 } MenuAction;
+
+#define MENU_FILES 3
+typedef struct {                /* a save file as the launcher shows it */
+    int state;                  /* 0 empty, 1 a game, 2 can't be loaded (another version of Egg Island) */
+    int island, lives, cleared, nodes, experimental, has_backup;
+    unsigned play_minutes;
+    char when[32];              /* "24 Dec, 21:40" */
+    const unsigned *thumb;      /* 64x60 pixels, 0xAARRGGBB, or NULL */
+    unsigned gen;               /* changes when the picture changes */
+} FileCard;
 
 typedef struct {
     int paused;                 /* 0: launcher before play, 1: pause overlay during play */
@@ -66,6 +78,10 @@ typedef struct {
     int *padmap;                /* MENU_BTN_COUNT gamepad buttons (SDL_GameControllerButton, -1 none) */
     SDL_Keycode *hotkeys;       /* HK_COUNT keys (SDLK_UNKNOWN none) */
     int *hotpad;                /* HK_COUNT gamepad buttons (-1 none) */
+    const FileCard *files;      /* MENU_FILES */
+    int linked_file;            /* 1-3: the game being played saves into that file, 0 none */
+    int last_file;              /* 1-3: the file played last, 0 none */
+    int *file_sel;              /* out: the file of MA_FILE_* */
 } MenuModel;
 
 int  menu_init(SDL_Renderer *ren);  /* 0 if menus can't be drawn on this platform (no text renderer) */
@@ -77,5 +93,6 @@ MenuAction menu_draw(MenuModel *m, SDL_Renderer *ren, SDL_Texture *frame, const 
 void menu_draw_osd(SDL_Renderer *ren, int x, int y, const char *s);
 void menu_quit(void);
 void menu_window_icon(SDL_Window *win);   /* the egg logo as the window icon (no-op without the pictures) */
+const char *menu_tr(const char *s);       /* a menu string in the launcher's language ("File %d saved") */
 
 #endif

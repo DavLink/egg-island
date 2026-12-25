@@ -93,6 +93,10 @@ uint32_t nes_ram_hash(NES *n);
 uint32_t nes_live_ram_hash(NES *n);
 int  nes_save_state(NES *n, const char *path);    /* 0 = ok */
 int  nes_load_state(NES *n, const char *path);
+/* the same with head_len bytes written before the state / the state read from offset bytes in (save files) */
+int  nes_save_state_ex(NES *n, const char *path, const void *head, size_t head_len);
+int  nes_load_state_at(NES *n, const char *path, long offset);
+size_t nes_state_file_size(void);                 /* bytes a state takes in a file */
 size_t nes_snapshot_size(void);                 /* rewind snapshots: machine + widescreen state, no picture */
 void nes_snapshot(const NES *n, uint8_t *out);
 void nes_restore(NES *n, const uint8_t *in);

@@ -13,12 +13,15 @@
  *   -w PATH        write the audio to a WAV file
  *   -W M           widescreen with M-pixel margins (wide screenshots + self-check)
  *   -X PX          widescreen spawn distance                  -O LINES    overclock (extra CPU lines/frame)
+ *   -F PATH        play into a save file (savefile.c): continue it if it exists, else a new game; autosaves and the
+ *                  game-over item restore are reported on stderr
  *   -G LIST        gameplay options: any of energy,lives,items,start9 (infinite energy, start with max lives, items and lives
  *                  up to 99, start with 9 of each item); experimental: allstages (visit every stage), skipeggs + egg=1..8|r (skip the egg room)
  * Debugging variables: OBJ_LOG, RAM_WATCH=B2,610, OAM_DUMP=frame|list|from-to, WS_OLD, WS_COLSTATS, NMI_TRACE_ALL,
  * NMI_DUMP/NMI_DUMP_FILE, TRACE_ROUTINE=addr, FALLBACK_LOG=path (recompiled core). */
 #include "nes.h"
 #include "game_ram.h"
+#include "savefile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +75,7 @@ typedef struct {
     const char *inputs, *shots, *outdir, *wav;
     int hashes, wide;
     long save_frame, load_frame;
-    const char *save_path, *load_path;
+    const char *save_path, *load_path, *file_path;
     int npoke;
     long poke_from[MAX_POKES], poke_to[MAX_POKES];
     uint16_t poke_addr[MAX_POKES];
@@ -110,6 +113,7 @@ static void parse_args(Options *o, int argc, char **argv) {
         else if (!strcmp(a, "-S") && i + 2 < argc) { o->save_frame = atol(argv[++i]); o->save_path = argv[++i]; }
         else if (!strcmp(a, "-L") && i + 2 < argc) { o->load_frame = atol(argv[++i]); o->load_path = argv[++i]; }
         else if (!strcmp(a, "-w") && more) o->wav = argv[++i];
+        else if (!strcmp(a, "-F") && more) o->file_path = argv[++i];
         else if (!strcmp(a, "-p") && more && o->npoke < MAX_POKES) {
             long f0, f1; unsigned ad, vv;
             if (sscanf(argv[++i], "%ld-%ld:%x=%x", &f0, &f1, &ad, &vv) == 4) {
@@ -265,6 +269,11 @@ int main(int argc, char **argv) {
     static uint32_t ws_buffer[(256 + 2 * MAX_MARGIN) * 240];
     if (opt.wide) { n->ws_margin = opt.wide; n->ws_fb = ws_buffer; ws_check = 1; }
     nes_reset(n);
+    static SaveRun run;
+    if (opt.file_path) {
+        if (sf_link_continue(&run, opt.file_path, n)) sf_link_new(&run, opt.file_path);
+        else fprintf(stderr, "file: continued %s (island %d, cleared %d)\n", opt.file_path, run.h.island, run.h.cleared);
+    }
     FILE *wav = opt.wav ? wav_begin(opt.wav) : NULL;
     uint32_t wav_samples = 0;
     int next_input = 0;
@@ -280,6 +289,14 @@ int main(int argc, char **argv) {
 
         nes_run_frame(n);
 
+        if (opt.file_path) {
+            int e = opt_all_stages || opt_skip_eggs, r = sf_tick(&run, n, e);
+            if (r == SF_SAVED) fprintf(stderr, "file: saved at frame %ld (island %d, cleared %d, lives %d)\n", fr,
+                                       run.h.island, run.h.cleared, run.h.lives);
+            else if (r == SF_SAVE_FAILED) fprintf(stderr, "file: save FAILED at frame %ld\n", fr);
+            else if (r == SF_RESTORED) fprintf(stderr, "file: game over, restored at frame %ld (lives %d)\n", fr, n->ram[0x7D2]);
+            if (!run.linked) { fprintf(stderr, "file: unlinked at frame %ld\n", fr); opt.file_path = NULL; }
+        }
         if (getenv("OBJ_LOG")) log_objects(n, fr);
         if (fr == opt.save_frame) nes_save_state(n, opt.save_path);
         if (wav) { fwrite(n->apu.buf, 2, n->apu.buf_len, wav); wav_samples += n->apu.buf_len; }
